@@ -4564,3 +4564,119 @@ class TestFormRouteMetadataLimits:
 
         assert response.status_code == 200
         assert mock_server_service.update_server.call_args[0][1]["metadata"] == _AT_SIZE_LIMIT
+
+
+# =============================================================================
+# TEST registration gate: tools with an empty description are rejected
+# =============================================================================
+
+_GATE_TARGET = "registry.api.server_routes.tools_missing_description_for_registration"
+
+_GATE_FORM = {
+    "name": "Gate Server",
+    "description": "Server used to exercise the tool description gate",
+    "path": "/gate-server",
+    "proxy_pass_url": "http://localhost:9000",
+}
+
+
+@pytest.mark.unit
+@pytest.mark.api
+@pytest.mark.servers
+class TestToolDescriptionGateOnRegistration:
+    """The three registration endpoints share one tool description gate."""
+
+    def test_register_rejected_when_a_tool_has_no_description(
+        self,
+        test_client_admin,
+        mock_server_service,
+    ):
+        """A server listing an empty-description tool gets 422 and is not persisted."""
+        with (
+            patch(
+                "registry.auth.dependencies.user_has_ui_permission_for_service", return_value=True
+            ),
+            patch(_GATE_TARGET, new=AsyncMock(return_value=["broken_tool"])),
+        ):
+            response = test_client_admin.post("/api/register", data=_GATE_FORM)
+
+        assert response.status_code == 422
+        assert "broken_tool" in response.text
+        mock_server_service.register_server.assert_not_called()
+
+    def test_register_proceeds_when_no_tool_is_missing_a_description(
+        self,
+        test_client_admin,
+        mock_server_service,
+    ):
+        """An empty result from the gate leaves registration unchanged."""
+        with (
+            patch(
+                "registry.auth.dependencies.user_has_ui_permission_for_service", return_value=True
+            ),
+            patch(_GATE_TARGET, new=AsyncMock(return_value=[])),
+        ):
+            response = test_client_admin.post("/api/register", data=_GATE_FORM)
+
+        assert response.status_code == 201
+        mock_server_service.register_server.assert_called_once()
+
+    def test_servers_register_rejected_when_a_tool_has_no_description(
+        self,
+        test_client_admin,
+        mock_server_service,
+    ):
+        """The API-token endpoint applies the same gate."""
+        with (
+            patch(
+                "registry.auth.dependencies.user_has_ui_permission_for_service", return_value=True
+            ),
+            patch(_GATE_TARGET, new=AsyncMock(return_value=["broken_tool"])),
+        ):
+            response = test_client_admin.post("/api/servers/register", data=_GATE_FORM)
+
+        assert response.status_code == 422
+        assert "broken_tool" in response.text
+        mock_server_service.register_server.assert_not_called()
+
+    def test_internal_register_rejected_with_error_body(
+        self,
+        test_client_no_auth,
+        mock_server_service,
+    ):
+        """The internal endpoint answers 422 with its usual {"error": ...} body."""
+        with (
+            patch.dict("os.environ", {"SECRET_KEY": "testpass"}),
+            patch("registry.utils.scopes_manager.update_server_scopes", new_callable=AsyncMock),
+            patch(_GATE_TARGET, new=AsyncMock(return_value=["broken_tool"])),
+        ):
+            token = generate_internal_token(subject="test-service", purpose="test")
+            response = test_client_no_auth.post(
+                "/api/internal/register",
+                data=_GATE_FORM,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+
+        assert response.status_code == 422
+        assert "broken_tool" in response.json()["error"]
+        mock_server_service.register_server.assert_not_called()
+
+    def test_register_unchanged_when_the_setting_is_off(
+        self,
+        test_client_admin,
+        mock_server_service,
+    ):
+        """With the real gate and the default setting (off), nothing is probed or rejected."""
+        with (
+            patch(
+                "registry.auth.dependencies.user_has_ui_permission_for_service", return_value=True
+            ),
+            patch(
+                "registry.core.mcp_client.get_tools_from_server_with_server_info",
+                new=AsyncMock(side_effect=AssertionError("must not probe when disabled")),
+            ),
+        ):
+            response = test_client_admin.post("/api/register", data=_GATE_FORM)
+
+        assert response.status_code == 201
+        mock_server_service.register_server.assert_called_once()

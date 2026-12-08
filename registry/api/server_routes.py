@@ -87,6 +87,10 @@ from ..utils.metadata_limits import (
     parse_metadata_json,
     validate_metadata_limits,
 )
+from ..utils.tool_description_gate import (
+    describe_missing_descriptions,
+    tools_missing_description_for_registration,
+)
 from ._etag_utils import parse_if_match, updated_ms, weak_etag_for_timestamp
 
 logger = logging.getLogger(__name__)
@@ -667,6 +671,22 @@ async def _apply_unsafe_scan_decision(
     # block_unsafe_servers.
     await _disable_server_for_security(path, server_entry)
     return True
+
+
+async def _reject_tools_without_description(
+    server_entry: dict,
+) -> None:
+    """Refuse to register a server that lists a tool with an empty description.
+
+    No-op unless REQUIRE_TOOL_DESCRIPTIONS is set, and never blocks a server whose tools
+    could not be listed (unreachable, per-user auth, slow). Raises a 422 naming the tools.
+    """
+    missing = await tools_missing_description_for_registration(server_entry)
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=describe_missing_descriptions(missing),
+        )
 
 
 async def _perform_security_scan_on_registration(
@@ -2032,6 +2052,9 @@ async def register_service(
         except ValueError:
             logger.warning(f"Invalid source_updated_at format: {source_updated_at}")
 
+    # Reject a server that lists a tool with an empty description (REQUIRE_TOOL_DESCRIPTIONS).
+    await _reject_tools_without_description(server_entry)
+
     # Register the server (or new version if path exists with different version)
     result = await server_service.register_server(server_entry)
 
@@ -2326,6 +2349,12 @@ async def internal_register_service(
                 "suggestion": "Set overwrite=true or use the remove command first",
             },
         )
+
+    # Reject a server that lists a tool with an empty description (REQUIRE_TOOL_DESCRIPTIONS).
+    try:
+        await _reject_tools_without_description(server_entry)
+    except HTTPException as e:
+        return JSONResponse(status_code=e.status_code, content={"error": e.detail})
 
     # Register the server (this will overwrite if server exists and overwrite=True)
     logger.debug("INTERNAL REGISTER: Calling server_service.register_server")
@@ -4840,6 +4869,9 @@ async def register_service_api(
                     "detail": "Use overwrite=true to replace, or specify a different version",
                 },
             )
+
+    # Reject a server that lists a tool with an empty description (REQUIRE_TOOL_DESCRIPTIONS).
+    await _reject_tools_without_description(server_entry)
 
     try:
         # Register service (use update_server if overwriting, otherwise register_server)

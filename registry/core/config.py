@@ -1349,6 +1349,32 @@ class Settings(BaseSettings):
     show_skills_tab: bool = Field(default=True, description="Show Skills tab in UI")
     show_agents_tab: bool = Field(default=True, description="Show Agents tab in UI")
 
+    # Registration policy. Both are opt-in so existing deployments behave as before.
+    require_tool_descriptions: bool = Field(
+        default=False,
+        description=(
+            "When true, registering an MCP server connects to it, calls tools/list and rejects the "
+            "registration (422) if any tool has an empty or whitespace-only description. LLM APIs "
+            "such as Amazon Bedrock reject a whole request when one tool description is empty, so "
+            "one bad tool breaks every session that loads the server. A server that cannot be "
+            "reached or listed at registration time is not rejected."
+        ),
+    )
+    tool_description_check_timeout_seconds: float = Field(
+        default=10.0,
+        ge=1.0,
+        le=60.0,
+        description="Time budget for the registration-time tools/list call behind REQUIRE_TOOL_DESCRIPTIONS.",
+    )
+    registration_path_admin_only: bool = Field(
+        default=False,
+        description=(
+            "When true, only administrators can choose the path of a new server, agent or virtual "
+            "server. Everyone else gets the path derived from the name (so a name that is already "
+            "taken cannot be dodged with a tweaked path) and a different path is rejected (403)."
+        ),
+    )
+
     # Telemetry settings (anonymous usage tracking)
     telemetry_enabled: bool = Field(
         default=True,
