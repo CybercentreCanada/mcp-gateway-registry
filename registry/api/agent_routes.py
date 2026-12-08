@@ -83,6 +83,7 @@ from ..utils.metadata import (
     parse_and_validate_metadata_fields,
     project_metadata,
 )
+from ..utils.registration_path_policy import enforce_registration_path_policy
 from ..utils.request_utils import get_client_ip
 from ..utils.url_guard import (
     PROXY_PROFILE,
@@ -762,6 +763,13 @@ def _build_safe_card_updates(
     return updates
 
 
+async def _agent_path_exists(
+    path: str,
+) -> bool:
+    """Report whether an agent is already registered at the path."""
+    return bool(await agent_service.get_agent_info(_normalize_path(path)))
+
+
 def _normalize_path(
     path: str | None,
     agent_name: str | None = None,
@@ -1167,7 +1175,15 @@ async def register_agent(
     logger.info(f"Agent registration request from user '{user_context['username']}'")
     logger.info(f"Name: {request.name}, Path: {request.path}, URL: {redact_url(request.url)}")
 
-    path = _normalize_path(request.path, request.name)
+    # Non-admins get the path derived from the name when REGISTRATION_PATH_ADMIN_ONLY is on.
+    enforced_path = await enforce_registration_path_policy(
+        name=request.name,
+        path=request.path,
+        user_context=user_context,
+        path_exists=_agent_path_exists,
+        entity_label="agent",
+    )
+    path = _normalize_path(enforced_path or request.path, request.name)
 
     if await agent_service.get_agent_info(path):
         logger.error(f"Agent registration failed: path '{path}' already exists")

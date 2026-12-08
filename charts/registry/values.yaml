@@ -160,6 +160,12 @@ app:
   # registration time (unreachable, per-user OAuth, slow) are not rejected. Off by default.
   requireToolDescriptions: false
   toolDescriptionCheckTimeoutSeconds: 10 # 1-60, budget for the registration-time tools/list call
+  # Only administrators may choose the path of a new server or agent. Everyone else gets the
+  # path derived from the name (the one the UI pre-fills, e.g. test_bot_agent -> /test-bot-agent),
+  # so a taken name collides on the path and the usual "already exists" answer applies instead
+  # of being dodged with a tweaked path. Enforced server-side and shown read-only in the UI.
+  # Re-registering an existing path (overwrite, new version) is unaffected. Off by default.
+  registrationPathAdminOnly: false
   # Skill security scanning configuration
   skillSecurityScanEnabled: true # Enable/disable skill security scanning
   skillSecurityAnalyzers: "static" # Comma-separated: static, behavioral, llm, meta, virustotal, ai-defense

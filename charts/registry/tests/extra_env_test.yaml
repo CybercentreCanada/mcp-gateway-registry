@@ -149,6 +149,34 @@ tests:
             name: TOOL_DESCRIPTION_CHECK_TIMEOUT_SECONDS
             value: "15"
 
+  - it: omits REGISTRATION_PATH_ADMIN_ONLY by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: REGISTRATION_PATH_ADMIN_ONLY
+
+  - it: renders REGISTRATION_PATH_ADMIN_ONLY when enabled
+    set:
+      app:
+        registrationPathAdminOnly: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REGISTRATION_PATH_ADMIN_ONLY
+            value: "true"
+
+  - it: fails when extraEnv contains REGISTRATION_PATH_ADMIN_ONLY
+    set:
+      extraEnv:
+        - name: REGISTRATION_PATH_ADMIN_ONLY
+          value: "false"
+    asserts:
+      - failedTemplate:
+          errorPattern: "\"REGISTRATION_PATH_ADMIN_ONLY\" is a reserved variable"
+
   - it: fails when extraEnv contains the tool description gate reserved name
     set:
       extraEnv:

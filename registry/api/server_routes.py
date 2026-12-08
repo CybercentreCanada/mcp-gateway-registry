@@ -87,6 +87,7 @@ from ..utils.metadata_limits import (
     parse_metadata_json,
     validate_metadata_limits,
 )
+from ..utils.registration_path_policy import enforce_registration_path_policy
 from ..utils.tool_description_gate import (
     describe_missing_descriptions,
     tools_missing_description_for_registration,
@@ -671,6 +672,13 @@ async def _apply_unsafe_scan_decision(
     # block_unsafe_servers.
     await _disable_server_for_security(path, server_entry)
     return True
+
+
+async def _server_path_exists(
+    path: str,
+) -> bool:
+    """Report whether a server is already registered at the path."""
+    return bool(await server_service.get_server_info(path))
 
 
 async def _reject_tools_without_description(
@@ -1874,6 +1882,18 @@ async def register_service(
         local_runtime=local_runtime,
     )
     local_runtime_obj = parse_and_validate_local_runtime(local_runtime) if is_local else None
+
+    # Non-admins get the path derived from the name when REGISTRATION_PATH_ADMIN_ONLY is on.
+    path = (
+        await enforce_registration_path_policy(
+            name=name,
+            path=path,
+            user_context=user_context,
+            path_exists=_server_path_exists,
+            entity_label="server",
+        )
+        or path
+    )
 
     # Ensure path starts with a slash
     if not path.startswith("/"):
@@ -4573,6 +4593,18 @@ async def register_service_api(
         local_runtime=local_runtime,
     )
     local_runtime_obj = parse_and_validate_local_runtime(local_runtime) if is_local else None
+
+    # Non-admins get the path derived from the name when REGISTRATION_PATH_ADMIN_ONLY is on.
+    path = (
+        await enforce_registration_path_policy(
+            name=name,
+            path=path,
+            user_context=user_context,
+            path_exists=_server_path_exists,
+            entity_label="server",
+        )
+        or path
+    )
 
     # Validate path format
     if not path.startswith("/"):

@@ -4680,3 +4680,118 @@ class TestToolDescriptionGateOnRegistration:
 
         assert response.status_code == 201
         mock_server_service.register_server.assert_called_once()
+
+
+# =============================================================================
+# TEST registration path policy: only admins choose a custom path
+# =============================================================================
+
+_PATH_POLICY_SETTINGS = "registry.utils.registration_path_policy.settings"
+
+
+def _path_policy(enabled: bool = True):
+    """Patch the policy's settings view with REGISTRATION_PATH_ADMIN_ONLY on or off."""
+    from types import SimpleNamespace
+
+    return patch(_PATH_POLICY_SETTINGS, SimpleNamespace(registration_path_admin_only=enabled))
+
+
+@pytest.mark.unit
+@pytest.mark.api
+@pytest.mark.servers
+class TestRegistrationPathAdminOnly:
+    """/register and /servers/register keep a custom path for administrators."""
+
+    _ENDPOINTS = ("/api/register", "/api/servers/register")
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_non_admin_custom_path_is_forbidden(
+        self,
+        endpoint,
+        test_client_regular,
+        mock_server_service,
+        regular_user_context,
+    ):
+        regular_user_context["ui_permissions"]["register_service"] = ["all"]
+
+        with _path_policy():
+            response = test_client_regular.post(
+                endpoint, data={**_GATE_FORM, "path": "/gate-server-2"}
+            )
+
+        assert response.status_code == 403
+        assert "/gate-server" in response.text
+        mock_server_service.register_server.assert_not_called()
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_non_admin_derived_path_is_accepted(
+        self,
+        endpoint,
+        test_client_regular,
+        mock_server_service,
+        regular_user_context,
+    ):
+        regular_user_context["ui_permissions"]["register_service"] = ["all"]
+
+        with _path_policy():
+            response = test_client_regular.post(endpoint, data=_GATE_FORM)
+
+        assert response.status_code == 201
+        assert mock_server_service.register_server.call_args.args[0]["path"] == "/gate-server"
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_non_admin_duplicate_name_still_gets_the_existing_conflict(
+        self,
+        endpoint,
+        test_client_regular,
+        mock_server_service,
+        regular_user_context,
+    ):
+        """The derived path collides with the registered server, so the usual 409 applies."""
+        regular_user_context["ui_permissions"]["register_service"] = ["all"]
+        mock_server_service.register_server.return_value = {
+            "success": False,
+            "message": "Server already exists at path /gate-server with the same version",
+            "is_new_version": False,
+        }
+        mock_server_service.get_server_info.return_value = None
+
+        with _path_policy():
+            response = test_client_regular.post(endpoint, data={**_GATE_FORM, "overwrite": "false"})
+
+        assert response.status_code == 409
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_admin_may_choose_a_custom_path(
+        self,
+        endpoint,
+        test_client_admin,
+        mock_server_service,
+    ):
+        with _path_policy():
+            response = test_client_admin.post(
+                endpoint, data={**_GATE_FORM, "path": "/custom-admin-path"}
+            )
+
+        assert response.status_code == 201
+        assert mock_server_service.register_server.call_args.args[0]["path"] == (
+            "/custom-admin-path"
+        )
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_policy_off_leaves_custom_paths_alone(
+        self,
+        endpoint,
+        test_client_regular,
+        mock_server_service,
+        regular_user_context,
+    ):
+        regular_user_context["ui_permissions"]["register_service"] = ["all"]
+
+        with _path_policy(enabled=False):
+            response = test_client_regular.post(
+                endpoint, data={**_GATE_FORM, "path": "/gate-server-2"}
+            )
+
+        assert response.status_code == 201
+        assert mock_server_service.register_server.call_args.args[0]["path"] == "/gate-server-2"
