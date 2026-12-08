@@ -2,6 +2,7 @@ import React from 'react';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { TagsField, FIELD, LABEL } from '../../formFields';
 import Button from '../../Button';
+import { pathForRenamed } from '../../../utils/slug';
 
 /**
  * Shape of the new-server registration form, owned by the Dashboard.
@@ -25,6 +26,11 @@ interface ServerRegisterModalProps {
   loading: boolean;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
+  /**
+   * When true the path is read-only: only administrators may choose it
+   * (REGISTRATION_PATH_ADMIN_ONLY), so it always follows the name.
+   */
+  pathLocked?: boolean;
 }
 
 /**
@@ -37,6 +43,7 @@ const ServerRegisterModal: React.FC<ServerRegisterModalProps> = ({
   loading,
   onSubmit,
   onClose,
+  pathLocked = false,
 }) => {
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
@@ -68,7 +75,15 @@ const ServerRegisterModal: React.FC<ServerRegisterModalProps> = ({
                 required
                 className={FIELD}
                 value={form.name}
-                onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  // The path follows the name until it is edited (see pathForRenamed).
+                  setForm((prev) => ({
+                    ...prev,
+                    name,
+                    path: pathForRenamed(prev.name, prev.path, name),
+                  }));
+                }}
                 placeholder="e.g., My Custom Server"
               />
             </div>
@@ -78,11 +93,17 @@ const ServerRegisterModal: React.FC<ServerRegisterModalProps> = ({
               <input
                 type="text"
                 required
-                className={FIELD}
+                className={`${FIELD} ${pathLocked ? 'cursor-not-allowed opacity-70' : ''}`}
                 value={form.path}
                 onChange={(e) => setForm((prev) => ({ ...prev, path: e.target.value }))}
+                readOnly={pathLocked}
                 placeholder="/my-server"
               />
+              {pathLocked && (
+                <p className="mt-1 text-xs text-fg-subtle">
+                  Set from the name. Only administrators can change it.
+                </p>
+              )}
             </div>
 
             <div>

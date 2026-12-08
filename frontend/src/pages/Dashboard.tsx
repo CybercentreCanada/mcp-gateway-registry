@@ -3177,6 +3177,7 @@ const Dashboard: React.FC<DashboardProps> = ({ activeFilter = 'all', setActiveFi
           loading={registerLoading}
           onSubmit={handleRegisterSubmit}
           onClose={() => setShowRegisterModal(false)}
+          pathLocked={Boolean(registryConfig?.registration_path_admin_only) && !user?.is_admin}
         />
       )}
 

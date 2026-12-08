@@ -14,6 +14,9 @@ interface RegistryConfig {
   nginx_updates_enabled: boolean;
   coding_assistants: string[];
   dedup_registration_hint_enabled: boolean;
+  // True when only administrators may choose the path of a new server or agent
+  // (REGISTRATION_PATH_ADMIN_ONLY). Everyone else gets the path derived from the name.
+  registration_path_admin_only?: boolean;
   // Issue #1127: backend-driven gating for the IAM > User Groups tab.
   // True only when the active auth provider is in the IDP fallback allowlist
   // (e.g. PingFederate). For Keycloak/Okta/Entra/etc. the JWT carries groups
@@ -42,6 +45,7 @@ const DEFAULT_CONFIG: RegistryConfig = {
   nginx_updates_enabled: true,
   coding_assistants: [],
   dedup_registration_hint_enabled: false,
+  registration_path_admin_only: false,
   user_group_management_enabled: false,
   pingfederate_user_management_enabled: false,
   features: {
