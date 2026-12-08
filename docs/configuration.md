@@ -210,6 +210,18 @@ SESSION_COOKIE_DOMAIN=  # Empty string or unset
 | `SRE_GATEWAY_AUTH_TOKEN` | SRE Gateway auth token | Auto-populated from credentials | - |
 | `ANTHROPIC_API_KEY` | Anthropic API key for Claude models | `sk-ant-api03-...` | For AI functionality |
 
+### Registration Policy
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `REQUIRE_TOOL_DESCRIPTIONS` | Reject a server at registration when `tools/list` shows a tool with an empty or whitespace-only description | `false` |
+| `TOOL_DESCRIPTION_CHECK_TIMEOUT_SECONDS` | Seconds (1-60) allowed for the registration-time `tools/list` call | `10` |
+
+When `REQUIRE_TOOL_DESCRIPTIONS=true`, `POST /api/register`, `POST /api/servers/register` and `POST /api/internal/register` connect to the server, call `tools/list` and answer `422` naming the tools without a description.
+LLM APIs such as Amazon Bedrock reject a whole request when one tool description is empty, so a single bad tool breaks every session that loads the server.
+The check only rejects on a positive finding: a server that is unreachable, needs per-user authentication, is local (stdio), or does not answer within the timeout is registered as before.
+Edits and refreshes of an already registered server are not checked.
+
 ### GitHub Private Repository Access
 
 Enable authenticated access to SKILL.md files hosted in private GitHub repositories. Two authentication methods are supported: Personal Access Token (simple) or GitHub App (recommended for organizations). If both are configured, GitHub App takes priority.

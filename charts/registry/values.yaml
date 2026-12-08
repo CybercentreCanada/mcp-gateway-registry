@@ -153,6 +153,13 @@ app:
   # tagged security-pending. Endpoints that cannot be scanned anonymously (e.g.
   # per-user egress OAuth) fail on every registration and will want false.
   securityBlockOnScanFailure: true
+  # Registration gate: connect to a server being registered, call tools/list and reject it
+  # (422) when any tool has an empty or whitespace-only description. LLM APIs such as Amazon
+  # Bedrock refuse a whole request over one empty tool description, so a single bad tool
+  # breaks every session that loads the server. Servers that cannot be reached or listed at
+  # registration time (unreachable, per-user OAuth, slow) are not rejected. Off by default.
+  requireToolDescriptions: false
+  toolDescriptionCheckTimeoutSeconds: 10 # 1-60, budget for the registration-time tools/list call
   # Skill security scanning configuration
   skillSecurityScanEnabled: true # Enable/disable skill security scanning
   skillSecurityAnalyzers: "static" # Comma-separated: static, behavioral, llm, meta, virustotal, ai-defense

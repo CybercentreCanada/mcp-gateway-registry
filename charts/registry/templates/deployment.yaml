@@ -470,6 +470,14 @@ spec:
             # filter, for the same reason as above: false must reach the pod.
             - name: SECURITY_BLOCK_ON_SCAN_FAILURE
               value: {{ .Values.app.securityBlockOnScanFailure | toString | quote }}
+            # Registration gate: reject a server whose tools/list has a tool with an empty
+            # description. Rendered only when enabled so default renders are unchanged.
+            {{- if .Values.app.requireToolDescriptions }}
+            - name: REQUIRE_TOOL_DESCRIPTIONS
+              value: "true"
+            - name: TOOL_DESCRIPTION_CHECK_TIMEOUT_SECONDS
+              value: {{ .Values.app.toolDescriptionCheckTimeoutSeconds | default 10 | toString | quote }}
+            {{- end }}
             # Embeddings IdP auth (issue #1415). Rendered only when authMode is set,
             # so default deployments are unchanged. EMBEDDINGS_IDP_CLIENT_SECRET is
             # sourced from a pre-created Secret (embeddings.idpClientSecretExistingSecret).

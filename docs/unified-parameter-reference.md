@@ -547,6 +547,8 @@ Only the Helm `mcpgw` subchart and Docker expose these today.
 | Block unsafe | `SECURITY_BLOCK_UNSAFE_SERVERS` | — | — | — |
 | Allow unsafe, block tools | `SECURITY_ALLOW_UNSAFE_SERVERS` | `security_allow_unsafe_servers` | — | Keep a failing server enabled with only its HIGH/CRITICAL tools blocked. Needs `SECURITY_BLOCK_UNSAFE_SERVERS=true`. |
 | Block on scan failure | `SECURITY_BLOCK_ON_SCAN_FAILURE` | `security_block_on_scan_failure` | `registry.app.securityBlockOnScanFailure` | Treat a scan that could not complete as unsafe, for servers, agents and skills alike. Default `true`: the asset is disabled, as in earlier releases. `false` keeps it enabled and tagged `security-pending`; set it when endpoints cannot be scanned anonymously (e.g. per-user egress OAuth), since those fail on every registration. The per-type block settings still govern assets the scanner did reach a verdict on. |
+| Require tool descriptions | `REQUIRE_TOOL_DESCRIPTIONS` | — | `registry.app.requireToolDescriptions` | Reject a server at registration (422) when `tools/list` shows a tool with an empty or whitespace-only description. Unlistable servers are not rejected. Default `false`. |
+| Tool description check timeout | `TOOL_DESCRIPTION_CHECK_TIMEOUT_SECONDS` | — | `registry.app.toolDescriptionCheckTimeoutSeconds` | Seconds (1-60) for that `tools/list` call. Default `10`. |
 | Analyzers | `SECURITY_ANALYZERS` | — | — | `yara`, `llm`, `api` (comma-separated). |
 | Scan timeout | `SECURITY_SCAN_TIMEOUT` | — | — | Seconds. |
 | Add pending tag | `SECURITY_ADD_PENDING_TAG` | — | — | Tag servers that fail scan. |
