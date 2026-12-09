@@ -15,8 +15,10 @@ We curate and run each change ourselves first (see [cccs-main-1.37.0-port-audit.
 | 6 | Registry ingress template supports ALB only | Yes | `1eed68a9` |
 | 7 | The `registry-egress-internal` NetworkPolicy isolates the registry from every other client | Yes, reproduced on `1.37.0` (dev outage) | `d834ed0c` |
 | 8 | The egress credential encryption key can only be passed as a Helm value | Yes, hit during the dev deploy | deployment repo (`--set-file` workaround) |
-| 10 | The auth-server image has no `hvac`, so the OBO token cache cannot start on the Helm/OpenBao path | Yes, reproduced with the stock `1.37.0` image | `build_auth.sh` and `Dockerfile.auth.custom` (workaround) |
 | 9 | The stack chart's OpenBao uses the `file` backend, which OpenBao 2.7 removed, and pins the image in two places | Yes, migrated on dev (2.5.5 to 2.7.2) | deployment repo (values override, migration manifest) |
+| 10 | The auth-server image has no `hvac`, so the OBO token cache cannot start on the Helm/OpenBao path | Yes, reproduced with the stock `1.37.0` image | `build_auth.sh` and `Dockerfile.auth.custom` (workaround) |
+| 11 | Reject a server at registration when a tool has an empty description | Yes | `8377cbc1`, `cb1becfe` |
+| 12 | Let only administrators choose the registration path, derived from the name | Yes | `3643516e`, `bba6cfb6` |
 
 ## 1. Allowlisted literal-IP hosts are never relaxed by the SSRF guard
 
@@ -99,6 +101,20 @@ Cause: `hvac` is declared only in the root `pyproject.toml` (installed into the 
 Proposed change: add `hvac>=2.0.0` to `auth_server/pyproject.toml` (and its lock file) so the published image includes it. Optionally log the failure at startup as a warning that names the config flag, and add a test or CI check that imports every optional secret-store backend inside the built auth-server image.
 
 Workaround we run (fork): `build_auth.sh` downloads `hvac==2.4.0` as a pinned, sha256-checked pure-Python wheel and the overlay Dockerfile unpacks it into the app's venv (its only requirement, `requests`, is already present). Verified by importing it in the built image; the cache then starts.
+
+## 11. Reject a server at registration when a tool has an empty description
+
+Problem: a registered MCP server can expose a tool with an empty or whitespace-only description (usually an oversight at registration). A client that sends every connected tool in one request, for example to Amazon Bedrock's `toolConfig.tools[].toolSpec`, gets a 400 (`description ... Member must have length greater than or equal to 1`) for the whole request, so one bad tool breaks the session for every other MCP server too. Today the registry accepts such a server.
+
+Proposed change: an opt-in setting `REQUIRE_TOOL_DESCRIPTIONS` (default off, so existing deployments are unchanged) and `TOOL_DESCRIPTION_CHECK_TIMEOUT_SECONDS`. Before a server is stored, the registry connects with its existing MCP client (including the SSRF guard and the server's stored credentials), calls `tools/list` and answers 422 naming the tools with an empty description. The check is generic to any MCP server. It fails open when the tools cannot be listed (unreachable, per-user OAuth, timeout), because only a positive finding justifies a rejection, and it skips local stdio servers. Chart, compose, `.env.example` and docs wiring included.
+
+Open points for maintainers: gating edit and refresh as well, and surfacing the finding as a warning in the UI instead of a hard rejection.
+
+## 12. Let only administrators choose the registration path, derived from the name
+
+Problem: the path is a server's or agent's identity. A user refused because a name is taken can edit the path slightly and register a near-duplicate, and the registration form's default path differs between versions (the first letter of the name, or a slug). Reviewers see two almost identical entities.
+
+Proposed change: an opt-in setting `REGISTRATION_PATH_ADMIN_ONLY` (default off). The UI pre-fills `/<slug of the name>` and makes the field read-only for non-admins. The API enforces it, since a read-only field is only advice: a non-admin sending a different path gets a 403 that names the derived one, a missing path is filled in, and a name that yields no path gets a 422. Administrators keep full control, and re-registering an existing path (overwrite, new version) is unaffected. One canonical slug function (lowercase, runs of non-alphanumerics become `-`) backs the UI and the API, replacing the differing per-route normalizations. The flag is exposed through `/api/config` so the UI can lock the field.
 
 ## Process notes
 
