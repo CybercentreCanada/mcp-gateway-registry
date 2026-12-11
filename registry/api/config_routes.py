@@ -387,6 +387,15 @@ CONFIG_GROUPS: dict[str, dict[str, Any]] = {
             ("github_api_base_url", "API Base URL", False),
         ],
     },
+    "registration_policy": {
+        "title": "Registration Policy",
+        "order": 31,
+        "fields": [
+            ("require_tool_descriptions", "Require Tool Descriptions", False),
+            ("tool_description_check_timeout_seconds", "Tool Description Check Timeout (s)", False),
+            ("registration_path_admin_only", "Path Is Admin-Only", False),
+        ],
+    },
     "registration_dedup": {
         "title": "Registration Deduplication",
         "order": 21,
@@ -986,6 +995,7 @@ async def get_config(
         "nginx_updates_enabled": settings.nginx_updates_enabled,
         "registration_gate_enabled": settings.registration_gate_enabled,
         "dedup_registration_hint_enabled": settings.dedup_registration_hint_enabled,
+        "registration_path_admin_only": settings.registration_path_admin_only,
         "asset_lifecycle_statuses": [s.value for s in LifecycleStatus],
         "coding_assistants": settings.coding_assistants_list,
         "ui_title": settings.effective_ui_title,

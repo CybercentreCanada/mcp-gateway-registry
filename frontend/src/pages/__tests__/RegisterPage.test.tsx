@@ -10,11 +10,13 @@ import RegisterPage from '../RegisterPage';
  * refactor can't silently drop a field or break the server/agent switch.
  */
 
+let mockIsAdmin = true;
+let mockPathAdminOnly = false;
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({
     user: {
       username: 'admin',
-      is_admin: true,
+      is_admin: mockIsAdmin,
       can_modify_servers: true,
       ui_permissions: {
         register_service: ['all'],
@@ -48,13 +50,18 @@ jest.mock('../../utils/egressAuth', () => ({
 }));
 jest.mock('../../hooks/useRegistryConfig', () => ({
   useRegistryConfig: () => ({
-    config: { deployment_mode: mockDeploymentMode },
+    config: {
+      deployment_mode: mockDeploymentMode,
+      registration_path_admin_only: mockPathAdminOnly,
+    },
     loading: false,
     error: null,
   }),
 }));
 
 beforeEach(() => {
+  mockIsAdmin = true;
+  mockPathAdminOnly = false;
   mockDeploymentMode = 'with-gateway';
   mockIsEgressAuthEnabled.mockReset();
   mockIsEgressAuthEnabled.mockResolvedValue(true);
@@ -117,6 +124,61 @@ describe('RegisterPage', () => {
       await userEvent.type(nameInput(), 's');
       expect(pathInput().value).toBe('/weather-apis');
     });
+  });
+
+  describe('path is admin-only (REGISTRATION_PATH_ADMIN_ONLY)', () => {
+    const serverName = () => screen.getByPlaceholderText('e.g., My Custom Server');
+    const serverPath = () => screen.getByPlaceholderText('/my-server') as HTMLInputElement;
+
+    it('locks the server path for a non-admin but still derives it from the name', async () => {
+      mockIsAdmin = false;
+      mockPathAdminOnly = true;
+      await renderPage();
+      await userEvent.type(serverName(), 'test_bot');
+      expect(serverPath().readOnly).toBe(true);
+      expect(serverPath().value).toBe('/test-bot');
+      expect(screen.getByText('Set from the name. Only administrators can change it.')).toBeInTheDocument();
+    });
+
+    it('locks the agent path for a non-admin', async () => {
+      mockIsAdmin = false;
+      mockPathAdminOnly = true;
+      await renderPage();
+      fireEvent.click(screen.getByText('A2A Agent'));
+      expect((screen.getByPlaceholderText('/my-agent') as HTMLInputElement).readOnly).toBe(true);
+    });
+
+    it('leaves the path editable for an admin', async () => {
+      mockIsAdmin = true;
+      mockPathAdminOnly = true;
+      await renderPage();
+      expect(serverPath().readOnly).toBe(false);
+    });
+
+    it('leaves the path editable for everyone when the setting is off', async () => {
+      mockIsAdmin = false;
+      mockPathAdminOnly = false;
+      await renderPage();
+      expect(serverPath().readOnly).toBe(false);
+    });
+  });
+
+  it('marks the agent path as required, like the server path', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByText('A2A Agent'));
+    expect(screen.getAllByText('Path *')).toHaveLength(1);
+    expect((screen.getByPlaceholderText('/my-agent') as HTMLInputElement).required).toBe(true);
+  });
+
+  it('keeps the agent path locked but filled from the name for a non-admin', async () => {
+    mockIsAdmin = false;
+    mockPathAdminOnly = true;
+    await renderPage();
+    fireEvent.click(screen.getByText('A2A Agent'));
+    await userEvent.type(screen.getByPlaceholderText('e.g., My AI Agent'), 'Trip Planner');
+    const path = screen.getByPlaceholderText('/my-agent') as HTMLInputElement;
+    expect(path.value).toBe('/trip-planner');
+    expect(path.readOnly).toBe(true);
   });
 
   it('makes the agent path follow the name too', async () => {

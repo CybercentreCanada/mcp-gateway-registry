@@ -153,6 +153,19 @@ app:
   # tagged security-pending. Endpoints that cannot be scanned anonymously (e.g.
   # per-user egress OAuth) fail on every registration and will want false.
   securityBlockOnScanFailure: true
+  # Registration gate: connect to a server being registered, call tools/list and reject it
+  # (422) when any tool has an empty or whitespace-only description. LLM APIs such as Amazon
+  # Bedrock refuse a whole request over one empty tool description, so a single bad tool
+  # breaks every session that loads the server. Servers that cannot be reached or listed at
+  # registration time (unreachable, per-user OAuth, slow) are not rejected. Off by default.
+  requireToolDescriptions: false
+  toolDescriptionCheckTimeoutSeconds: 10 # 1-60, budget for the registration-time tools/list call
+  # Only administrators may choose the path of a new server or agent. Everyone else gets the
+  # path derived from the name (the one the UI pre-fills, e.g. test_bot_agent -> /test-bot-agent),
+  # so a taken name collides on the path and the usual "already exists" answer applies instead
+  # of being dodged with a tweaked path. Enforced server-side and shown read-only in the UI.
+  # Re-registering an existing path (overwrite, new version) is unaffected. Off by default.
+  registrationPathAdminOnly: false
   # Skill security scanning configuration
   skillSecurityScanEnabled: true # Enable/disable skill security scanning
   skillSecurityAnalyzers: "static" # Comma-separated: static, behavioral, llm, meta, virustotal, ai-defense
@@ -399,6 +412,17 @@ app:
   # For a standalone install. Under the stack chart set global.ssrfAllowedCidrs,
   # which wins over this value and reaches auth-server and mcpgw too. #2018
   ssrfAllowedCidrs: ""
+  # GHES/internal-GitHub allowlist for SKILL.md fetching (registry.services.skill_service).
+  # This is a SEPARATE allowlist from ssrfAllowedHosts/ssrfAllowedCidrs above --
+  # those gate server/agent proxy targets; this one gates the skill-fetch SSRF
+  # check specifically, and only supports exact hostnames (no CIDRs, by design:
+  # keep the skill-fetch trust surface as small as possible). Comma-separated,
+  # e.g. "github.mycompany.com,raw.github.mycompany.com". A GHES instance's raw
+  # content server may itself redirect to an internal backend IP/hostname when
+  # serving a file -- if so, that redirect target also needs to be listed here,
+  # or the fetch is blocked as an unsafe redirect even though the original host
+  # was trusted.
+  githubExtraHosts: ""
   # Forward-proxy egress for the SSRF-guarded clients (issue #1832). OFF by
   # default. Only needed where the pod has NO direct internet egress and all
   # outbound traffic must traverse a corporate forward proxy.
@@ -655,6 +679,10 @@ egressAuth:
   # When empty, a shape rule applies: the target must be an internal app audience
   # (api:// App ID URI or bare client-id/GUID), never an https host URL.
   oboAllowedAudiences: ""
+  # Server paths allowed to use egress_auth_mode=ingress_relay (whitespace-separated,
+  # e.g. "/rag /mcp-a2a-bridge"): the upstream receives the caller's own Authorization
+  # bearer token. Empty (default) denies the mode for every server.
+  ingressRelayAllowedServers: ""
   # Comma-separated hostnames of operator-controlled OAuth/OIDC identity providers
   # whose token endpoints may resolve to private addresses. Optional; empty means
   # the credentialed-OAuth SSRF profile permits no private-resolving token endpoint,
@@ -741,7 +769,10 @@ resources:
 # Ingress configuration
 ingress:
   enabled: false
-  className: alb
+  # Empty falls back to global.ingress.className, then "alb". "alb" renders the AWS
+  # Load Balancer Controller annotations; "nginx" renders ingress-nginx annotations
+  # and, with tls enabled, a spec.tls block.
+  className: ""
   # ALB scheme for this specific ingress. Leave empty to fall back to
   # global.ingress.scheme (chart-level default, or stack-level override
   # when deployed via mcp-gateway-registry-stack), and finally to
@@ -750,6 +781,9 @@ ingress:
   hostname: ""
   annotations: {}
   tls: false
+  # Secret holding the TLS certificate for the nginx class. Falls back to
+  # global.ingress.tlsSecretName. Empty uses the controller's default certificate.
+  tlsSecretName: ""
   # Routing mode: "subdomain" or "path"
   # - subdomain: mcpregistry.domain.com
   # - path: domain.com/registry (configurable via path setting)

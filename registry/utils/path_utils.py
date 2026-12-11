@@ -99,3 +99,43 @@ def make_version_id(
     if path.endswith(suffix):
         return path
     return f"{path}{suffix}"
+
+
+def slugify_name(
+    name: str,
+) -> str:
+    """Turn a display name into a path slug.
+
+    Mirrors ``slugify`` in ``frontend/src/utils/slug.ts`` so the path the UI
+    pre-fills and the path the server accepts for a non-admin are the same string:
+    lowercase, every run of characters outside a-z/0-9 becomes one hyphen, and
+    leading/trailing hyphens are trimmed.
+
+    Args:
+        name: Human-readable entity name
+
+    Returns:
+        Slug such as ``test-bot-agent``; empty when the name has no a-z/0-9 character
+    """
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def derive_registration_path(
+    name: str,
+    prefix: str = "",
+) -> str:
+    """Build the registry path an entity name maps to: ``/<slug>`` or ``/<prefix>/<slug>``.
+
+    Args:
+        name: Human-readable entity name
+        prefix: Optional leading segment without slashes (for example ``virtual``)
+
+    Returns:
+        The derived path, or an empty string when the name yields no slug
+    """
+    slug = slugify_name(name)
+    if not slug:
+        return ""
+    if prefix:
+        return f"/{prefix.strip('/')}/{slug}"
+    return f"/{slug}"

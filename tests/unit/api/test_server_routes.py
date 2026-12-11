@@ -2393,6 +2393,106 @@ class TestEditLocalServer:
         assert "proxy_pass_url is required" in response.json()["detail"]
 
 
+@pytest.mark.unit
+@pytest.mark.api
+@pytest.mark.servers
+class TestEditRemoteServerBackendUrlRedaction:
+    """A non-admin never sees the backend URLs, so their edit form submits them
+    empty. The edit must keep the stored values, not fail or wipe them."""
+
+    STORED = {
+        "server_name": "Existing Remote",
+        "description": "http",
+        "path": "/remote-srv",
+        "deployment": "remote",
+        "proxy_pass_url": "http://upstream:9000",
+        "mcp_endpoint": "http://upstream:9000/mcp",
+        "sse_endpoint": "http://upstream:9000/sse",
+        "tags": [],
+        "auth_scheme": "none",
+        "registered_by": "testuser",
+    }
+
+    def _edit(self, client, service, user_context, *, grant=None, owner=None, **form):
+        user_context["ui_permissions"]["modify_service"] = grant or ["Existing Remote"]
+        service.get_server_info.return_value = {
+            **self.STORED,
+            **({"registered_by": owner} if owner else {}),
+        }
+        service.is_service_enabled.return_value = True
+        service.user_can_access_server_path.return_value = True
+        with patch(
+            "registry.auth.dependencies.user_has_ui_permission_for_service", return_value=True
+        ):
+            return client.post(
+                "/api/edit/remote-srv",
+                headers={"accept": "application/json"},
+                data={"name": "Existing Remote", "description": "updated", "tags": "", **form},
+            )
+
+    def test_non_admin_edit_keeps_the_stored_backend_urls(
+        self, test_client_regular, mock_server_service, mock_nginx_service, regular_user_context
+    ):
+        response = self._edit(test_client_regular, mock_server_service, regular_user_context)
+
+        assert response.status_code == 200, response.text
+        entry = mock_server_service.update_server.call_args[0][1]
+        assert entry["proxy_pass_url"] == "http://upstream:9000"
+        assert entry["mcp_endpoint"] == "http://upstream:9000/mcp"
+        assert entry["sse_endpoint"] == "http://upstream:9000/sse"
+
+    def test_non_admin_can_still_submit_a_new_backend_url(
+        self, test_client_regular, mock_server_service, mock_nginx_service, regular_user_context
+    ):
+        response = self._edit(
+            test_client_regular,
+            mock_server_service,
+            regular_user_context,
+            proxy_pass_url="http://upstream:9001",
+        )
+
+        assert response.status_code == 200, response.text
+        entry = mock_server_service.update_server.call_args[0][1]
+        assert entry["proxy_pass_url"] == "http://upstream:9001"
+
+    def test_wildcard_grant_lets_the_owner_edit_their_server(
+        self, test_client_regular, mock_server_service, mock_nginx_service, regular_user_context
+    ):
+        response = self._edit(
+            test_client_regular, mock_server_service, regular_user_context, grant=["*"]
+        )
+
+        assert response.status_code == 200, response.text
+
+    def test_wildcard_grant_does_not_reach_another_owners_server(
+        self, test_client_regular, mock_server_service, mock_nginx_service, regular_user_context
+    ):
+        response = self._edit(
+            test_client_regular,
+            mock_server_service,
+            regular_user_context,
+            grant=["*"],
+            owner="someone-else",
+        )
+
+        assert response.status_code == 403
+        mock_server_service.update_server.assert_not_called()
+
+    def test_registry_only_mode_does_not_fill_in_a_missing_url(
+        self, test_client_regular, mock_server_service, mock_nginx_service, regular_user_context
+    ):
+        # Nothing is redacted in registry-only mode, so an empty URL is an error.
+        from registry.core.config import DeploymentMode
+
+        with patch(
+            "registry.services.visibility.settings.deployment_mode", DeploymentMode.REGISTRY_ONLY
+        ):
+            response = self._edit(test_client_regular, mock_server_service, regular_user_context)
+
+        assert response.status_code == 400
+        assert "proxy_pass_url is required" in response.json()["detail"]
+
+
 # =============================================================================
 # TEST POST /register and /edit input validation
 # =============================================================================
@@ -4464,3 +4564,234 @@ class TestFormRouteMetadataLimits:
 
         assert response.status_code == 200
         assert mock_server_service.update_server.call_args[0][1]["metadata"] == _AT_SIZE_LIMIT
+
+
+# =============================================================================
+# TEST registration gate: tools with an empty description are rejected
+# =============================================================================
+
+_GATE_TARGET = "registry.api.server_routes.tools_missing_description_for_registration"
+
+_GATE_FORM = {
+    "name": "Gate Server",
+    "description": "Server used to exercise the tool description gate",
+    "path": "/gate-server",
+    "proxy_pass_url": "http://localhost:9000",
+}
+
+
+@pytest.mark.unit
+@pytest.mark.api
+@pytest.mark.servers
+class TestToolDescriptionGateOnRegistration:
+    """The three registration endpoints share one tool description gate."""
+
+    def test_register_rejected_when_a_tool_has_no_description(
+        self,
+        test_client_admin,
+        mock_server_service,
+    ):
+        """A server listing an empty-description tool gets 422 and is not persisted."""
+        with (
+            patch(
+                "registry.auth.dependencies.user_has_ui_permission_for_service", return_value=True
+            ),
+            patch(_GATE_TARGET, new=AsyncMock(return_value=["broken_tool"])),
+        ):
+            response = test_client_admin.post("/api/register", data=_GATE_FORM)
+
+        assert response.status_code == 422
+        assert "broken_tool" in response.text
+        mock_server_service.register_server.assert_not_called()
+
+    def test_register_proceeds_when_no_tool_is_missing_a_description(
+        self,
+        test_client_admin,
+        mock_server_service,
+    ):
+        """An empty result from the gate leaves registration unchanged."""
+        with (
+            patch(
+                "registry.auth.dependencies.user_has_ui_permission_for_service", return_value=True
+            ),
+            patch(_GATE_TARGET, new=AsyncMock(return_value=[])),
+        ):
+            response = test_client_admin.post("/api/register", data=_GATE_FORM)
+
+        assert response.status_code == 201
+        mock_server_service.register_server.assert_called_once()
+
+    def test_servers_register_rejected_when_a_tool_has_no_description(
+        self,
+        test_client_admin,
+        mock_server_service,
+    ):
+        """The API-token endpoint applies the same gate."""
+        with (
+            patch(
+                "registry.auth.dependencies.user_has_ui_permission_for_service", return_value=True
+            ),
+            patch(_GATE_TARGET, new=AsyncMock(return_value=["broken_tool"])),
+        ):
+            response = test_client_admin.post("/api/servers/register", data=_GATE_FORM)
+
+        assert response.status_code == 422
+        assert "broken_tool" in response.text
+        mock_server_service.register_server.assert_not_called()
+
+    def test_internal_register_rejected_with_error_body(
+        self,
+        test_client_no_auth,
+        mock_server_service,
+    ):
+        """The internal endpoint answers 422 with its usual {"error": ...} body."""
+        with (
+            patch.dict("os.environ", {"SECRET_KEY": "testpass"}),
+            patch("registry.utils.scopes_manager.update_server_scopes", new_callable=AsyncMock),
+            patch(_GATE_TARGET, new=AsyncMock(return_value=["broken_tool"])),
+        ):
+            token = generate_internal_token(subject="test-service", purpose="test")
+            response = test_client_no_auth.post(
+                "/api/internal/register",
+                data=_GATE_FORM,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+
+        assert response.status_code == 422
+        assert "broken_tool" in response.json()["error"]
+        mock_server_service.register_server.assert_not_called()
+
+    def test_register_unchanged_when_the_setting_is_off(
+        self,
+        test_client_admin,
+        mock_server_service,
+    ):
+        """With the real gate and the default setting (off), nothing is probed or rejected."""
+        with (
+            patch(
+                "registry.auth.dependencies.user_has_ui_permission_for_service", return_value=True
+            ),
+            patch(
+                "registry.core.mcp_client.get_tools_from_server_with_server_info",
+                new=AsyncMock(side_effect=AssertionError("must not probe when disabled")),
+            ),
+        ):
+            response = test_client_admin.post("/api/register", data=_GATE_FORM)
+
+        assert response.status_code == 201
+        mock_server_service.register_server.assert_called_once()
+
+
+# =============================================================================
+# TEST registration path policy: only admins choose a custom path
+# =============================================================================
+
+_PATH_POLICY_SETTINGS = "registry.utils.registration_path_policy.settings"
+
+
+def _path_policy(enabled: bool = True):
+    """Patch the policy's settings view with REGISTRATION_PATH_ADMIN_ONLY on or off."""
+    from types import SimpleNamespace
+
+    return patch(_PATH_POLICY_SETTINGS, SimpleNamespace(registration_path_admin_only=enabled))
+
+
+@pytest.mark.unit
+@pytest.mark.api
+@pytest.mark.servers
+class TestRegistrationPathAdminOnly:
+    """/register and /servers/register keep a custom path for administrators."""
+
+    _ENDPOINTS = ("/api/register", "/api/servers/register")
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_non_admin_custom_path_is_forbidden(
+        self,
+        endpoint,
+        test_client_regular,
+        mock_server_service,
+        regular_user_context,
+    ):
+        regular_user_context["ui_permissions"]["register_service"] = ["all"]
+
+        with _path_policy():
+            response = test_client_regular.post(
+                endpoint, data={**_GATE_FORM, "path": "/gate-server-2"}
+            )
+
+        assert response.status_code == 403
+        assert "/gate-server" in response.text
+        mock_server_service.register_server.assert_not_called()
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_non_admin_derived_path_is_accepted(
+        self,
+        endpoint,
+        test_client_regular,
+        mock_server_service,
+        regular_user_context,
+    ):
+        regular_user_context["ui_permissions"]["register_service"] = ["all"]
+
+        with _path_policy():
+            response = test_client_regular.post(endpoint, data=_GATE_FORM)
+
+        assert response.status_code == 201
+        assert mock_server_service.register_server.call_args.args[0]["path"] == "/gate-server"
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_non_admin_duplicate_name_still_gets_the_existing_conflict(
+        self,
+        endpoint,
+        test_client_regular,
+        mock_server_service,
+        regular_user_context,
+    ):
+        """The derived path collides with the registered server, so the usual 409 applies."""
+        regular_user_context["ui_permissions"]["register_service"] = ["all"]
+        mock_server_service.register_server.return_value = {
+            "success": False,
+            "message": "Server already exists at path /gate-server with the same version",
+            "is_new_version": False,
+        }
+        mock_server_service.get_server_info.return_value = None
+
+        with _path_policy():
+            response = test_client_regular.post(endpoint, data={**_GATE_FORM, "overwrite": "false"})
+
+        assert response.status_code == 409
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_admin_may_choose_a_custom_path(
+        self,
+        endpoint,
+        test_client_admin,
+        mock_server_service,
+    ):
+        with _path_policy():
+            response = test_client_admin.post(
+                endpoint, data={**_GATE_FORM, "path": "/custom-admin-path"}
+            )
+
+        assert response.status_code == 201
+        assert mock_server_service.register_server.call_args.args[0]["path"] == (
+            "/custom-admin-path"
+        )
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS)
+    def test_policy_off_leaves_custom_paths_alone(
+        self,
+        endpoint,
+        test_client_regular,
+        mock_server_service,
+        regular_user_context,
+    ):
+        regular_user_context["ui_permissions"]["register_service"] = ["all"]
+
+        with _path_policy(enabled=False):
+            response = test_client_regular.post(
+                endpoint, data={**_GATE_FORM, "path": "/gate-server-2"}
+            )
+
+        assert response.status_code == 201
+        assert mock_server_service.register_server.call_args.args[0]["path"] == "/gate-server-2"

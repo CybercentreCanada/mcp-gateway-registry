@@ -1542,6 +1542,74 @@ class TestToggleAgent:
 @pytest.mark.unit
 @pytest.mark.api
 @pytest.mark.agents
+class TestAgentOwnerWildcardGrant:
+    """The Trinity developer scope grants toggle_agent/modify_agent with "*": that
+    is "my own agents", so it works on the caller's agents and nothing else."""
+
+    DEVELOPER = {
+        "username": "testuser",  # sample_agent_card.registered_by
+        "groups": ["trinity-developers"],
+        "scopes": [],
+        "accessible_agents": ["all"],
+        "ui_permissions": {
+            "toggle_agent": ["*"],
+            "modify_agent": ["*"],
+            "list_agents": ["all"],
+            "get_agent": ["all"],
+        },
+        "is_admin": False,
+    }
+
+    def _client(self, ctx):
+        from fastapi import FastAPI
+
+        from registry.api.agent_routes import nginx_proxied_auth, router
+        from registry.auth.csrf import verify_csrf_token_flexible
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[nginx_proxied_auth] = lambda: ctx
+        app.dependency_overrides[verify_csrf_token_flexible] = lambda: None
+        return TestClient(app)
+
+    @pytest.mark.parametrize(
+        ("username", "expected"),
+        [("testuser", status.HTTP_200_OK), ("someone-else", status.HTTP_403_FORBIDDEN)],
+        ids=["owner", "other-user"],
+    )
+    @pytest.mark.asyncio
+    async def test_toggle(self, mock_search_repo, sample_agent_card, username, expected):
+        ctx = {**self.DEVELOPER, "username": username}
+        with (
+            patch("registry.api.agent_routes.agent_service") as service,
+            patch("registry.api.agent_routes.get_search_repository", return_value=mock_search_repo),
+        ):
+            service.get_agent_info = AsyncMock(return_value=sample_agent_card)
+            service.toggle_agent = AsyncMock(return_value=True)
+
+            response = self._client(ctx).post("/agents/test-agent/toggle?enabled=true")
+
+        assert response.status_code == expected
+        assert service.toggle_agent.called == (expected == status.HTTP_200_OK)
+
+    @pytest.mark.asyncio
+    async def test_wildcard_toggle_does_not_work_on_an_agent_without_an_owner(
+        self, mock_search_repo, sample_agent_card
+    ):
+        sample_agent_card.registered_by = None
+        with patch("registry.api.agent_routes.agent_service") as service:
+            service.get_agent_info = AsyncMock(return_value=sample_agent_card)
+            service.toggle_agent = AsyncMock(return_value=True)
+
+            response = self._client(self.DEVELOPER).post("/agents/test-agent/toggle?enabled=true")
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        service.toggle_agent.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.api
+@pytest.mark.agents
 class TestGetAgent:
     """Tests for GET /agents/{path:path} endpoint."""
 
@@ -2514,3 +2582,102 @@ class TestScanFailureDoesNotDisableAgent:
 
         assert still_enabled is False
         service_mock.toggle_agent.assert_awaited_once_with(sample_agent_card.path, False)
+
+
+# =============================================================================
+# Registration path policy: only admins choose a custom agent path
+# =============================================================================
+
+
+def _agent_path_policy(
+    enabled: bool = True,
+):
+    """Patch the policy's settings view with REGISTRATION_PATH_ADMIN_ONLY on or off."""
+    from types import SimpleNamespace
+
+    return patch(
+        "registry.utils.registration_path_policy.settings",
+        SimpleNamespace(registration_path_admin_only=enabled),
+    )
+
+
+def _post_agent_registration(
+    client: TestClient,
+    **overrides: Any,
+) -> tuple[Any, MagicMock]:
+    """Register an agent named 'Test Bot Agent' with the heavy collaborators mocked."""
+    request_data = {
+        "name": "Test Bot Agent",
+        "description": "Agent used for the path policy tests",
+        "url": "http://localhost:9000/test-bot-agent",
+        "version": "1.0",
+        "supportedProtocol": "a2a",
+        **overrides,
+    }
+    with (
+        patch("registry.api.agent_routes.agent_service") as mock_agent_service,
+        patch("registry.utils.agent_validator.agent_validator") as mock_validator,
+        patch("registry.api.agent_routes._refresh_agent_health", new_callable=AsyncMock),
+        patch(
+            "registry.api.agent_routes._perform_agent_security_scan_on_registration",
+            new_callable=AsyncMock,
+            return_value=True,
+        ),
+    ):
+        mock_agent_service.get_agent_info = AsyncMock(return_value=None)
+        mock_agent_service.register_agent = AsyncMock(return_value=True)
+        mock_agent_service.is_agent_enabled = AsyncMock(return_value=True)
+        validation = MagicMock(is_valid=True, errors=[], warnings=[])
+        mock_validator.validate_agent_card = AsyncMock(return_value=validation)
+
+        return client.post("/agents/register", json=request_data), mock_agent_service
+
+
+@pytest.mark.unit
+@pytest.mark.agents
+class TestAgentRegistrationPathAdminOnly:
+    """POST /agents/register applies REGISTRATION_PATH_ADMIN_ONLY."""
+
+    def test_non_admin_custom_path_is_forbidden(self, test_app):
+        with _agent_path_policy():
+            response, service = _post_agent_registration(test_app, path="/test-bot-agent-2")
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        assert "/test-bot-agent" in response.json()["detail"]
+        service.register_agent.assert_not_called()
+
+    def test_non_admin_derived_path_is_accepted(self, test_app):
+        with _agent_path_policy():
+            response, _ = _post_agent_registration(test_app, path="/test-bot-agent")
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["agent"]["path"] == "/test-bot-agent"
+
+    def test_non_admin_without_a_path_gets_the_derived_one(self, test_app):
+        with _agent_path_policy():
+            response, _ = _post_agent_registration(test_app)
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["agent"]["path"] == "/test-bot-agent"
+
+    def test_underscore_name_derives_a_hyphenated_path(self, test_app):
+        with _agent_path_policy():
+            response, _ = _post_agent_registration(
+                test_app, name="test_bot_agent", path="/test-bot-agent"
+            )
+
+        assert response.status_code == status.HTTP_201_CREATED
+
+    def test_admin_may_choose_a_custom_path(self, test_app_admin):
+        with _agent_path_policy():
+            response, _ = _post_agent_registration(test_app_admin, path="/custom-admin-path")
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["agent"]["path"] == "/custom-admin-path"
+
+    def test_policy_off_leaves_custom_paths_alone(self, test_app):
+        with _agent_path_policy(enabled=False):
+            response, _ = _post_agent_registration(test_app, path="/test-bot-agent-2")
+
+        assert response.status_code == status.HTTP_201_CREATED
+        assert response.json()["agent"]["path"] == "/test-bot-agent-2"
