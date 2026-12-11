@@ -163,6 +163,24 @@ describe('RegisterPage', () => {
     });
   });
 
+  it('marks the agent path as required, like the server path', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByText('A2A Agent'));
+    expect(screen.getAllByText('Path *')).toHaveLength(1);
+    expect((screen.getByPlaceholderText('/my-agent') as HTMLInputElement).required).toBe(true);
+  });
+
+  it('keeps the agent path locked but filled from the name for a non-admin', async () => {
+    mockIsAdmin = false;
+    mockPathAdminOnly = true;
+    await renderPage();
+    fireEvent.click(screen.getByText('A2A Agent'));
+    await userEvent.type(screen.getByPlaceholderText('e.g., My AI Agent'), 'Trip Planner');
+    const path = screen.getByPlaceholderText('/my-agent') as HTMLInputElement;
+    expect(path.value).toBe('/trip-planner');
+    expect(path.readOnly).toBe(true);
+  });
+
   it('makes the agent path follow the name too', async () => {
     await renderPage();
     fireEvent.click(screen.getByText('A2A Agent'));

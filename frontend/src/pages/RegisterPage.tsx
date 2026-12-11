@@ -403,7 +403,9 @@ const RegisterPage: React.FC = () => {
       }
     }
 
-    if (agentForm.path && !agentForm.path.startsWith('/')) {
+    if (!agentForm.path.trim()) {
+      newErrors.path = 'Path is required';
+    } else if (!agentForm.path.startsWith('/')) {
       newErrors.path = 'Path must start with /';
     }
 
@@ -1391,9 +1393,10 @@ const RegisterPage: React.FC = () => {
         </div>
 
         <div>
-          <label className={labelClass}>Path</label>
+          <label className={labelClass}>Path *</label>
           <input
             type="text"
+            required
             className={`${inputClass} ${errors.path ? 'border-danger-500' : ''} ${pathLocked ? 'cursor-not-allowed opacity-70' : ''}`}
             value={agentForm.path}
             onChange={(e) => setAgentForm(prev => ({ ...prev, path: e.target.value }))}
@@ -1403,7 +1406,7 @@ const RegisterPage: React.FC = () => {
           <p className="mt-1 text-xs text-fg-subtle">
             {pathLocked
               ? 'Set from the name. Only administrators can change it.'
-              : 'Follows the name until you edit it, for example to avoid a duplicate path. Clear it to make it follow the name again.'}
+              : 'Follows the name until you edit it, for example to avoid a duplicate path.'}
           </p>
           {errors.path && <p className={errorClass}>{errors.path}</p>}
         </div>
