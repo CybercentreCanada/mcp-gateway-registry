@@ -3158,6 +3158,12 @@ class NginxConfigService:
         # duplicates its gateway token into both headers cannot leak it here.
         proxy_set_header X-Authorization "";
         proxy_set_header Cookie "";
+        # capture_body.lua put the whole request body in X-Body for /validate and the
+        # metrics hook, which read it from this request, not from what is forwarded.
+        # The agent never needs it, and a body over ~32 KB (a long Router conversation)
+        # made it a header the agent's ingress rejects with a 400.
+        proxy_set_header X-Body "";
+        proxy_set_header X-Body-Uninspectable "";
 
         # Forward validated auth context to the agent backend
         proxy_set_header X-User $auth_user;

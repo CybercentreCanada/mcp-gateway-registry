@@ -583,6 +583,23 @@ class TestCreateAgentLocationBlock:
 
         assert "rewrite_by_lua_file /etc/nginx/lua/capture_body.lua;" in block
 
+    def test_jsonrpc_block_does_not_forward_the_captured_body_as_a_header(self):
+        """capture_body.lua's X-Body is for /validate and metrics; forwarding it made large A2A bodies a header the agent rejects."""
+        service = NginxConfigService()
+
+        block = service._create_agent_location_block(
+            "flight-booking-agent",
+            "https://flight-booking.dev.example.com",
+            "Flight Booking Agent",
+        )
+
+        jsonrpc_block = block.split("# A2A agent JSON-RPC endpoint")[1]
+        assert "rewrite_by_lua_file /etc/nginx/lua/capture_body.lua;" in jsonrpc_block
+        assert 'proxy_set_header X-Body "";' in jsonrpc_block
+        assert 'proxy_set_header X-Body-Uninspectable "";' in jsonrpc_block
+        # The agent-card routes capture no body, so they have nothing to strip.
+        assert "X-Body" not in block.split("# A2A agent JSON-RPC endpoint")[0]
+
     def test_card_location_is_exact_match(self):
         """The agent-card location uses an exact match to block suffix smuggling."""
         service = NginxConfigService()
