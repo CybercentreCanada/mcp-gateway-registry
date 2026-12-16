@@ -278,6 +278,10 @@ mongodb:
   password: &mongoPassword "" # Set the password for the MongoDB user or a random one is generated
   database: &mongoDatabase mcp_registry
   existingPasswordSecret: "" # BYO operator user password. When set, the MongoDBCommunity operator's passwordSecretRef points here (key: password). When unset, the operator reads from mongo-credentials.DOCUMENTDB_PASSWORD.
+  # Resources for the mongod container. Empty keeps the operator's default (500M memory limit), which
+  # a startup index build on a large collection such as application_logs exceeds (OOMKilled, then the
+  # build resumes on every restart). Example: {limits: {memory: 2Gi}, requests: {memory: 1Gi}}
+  resources: {}
   # connectionString: Full MongoDB URI override (MongoDB Atlas, externally-
   # managed replica sets, etc.). When set, takes precedence over user/
   # password/host-based assembly throughout the stack. For production,

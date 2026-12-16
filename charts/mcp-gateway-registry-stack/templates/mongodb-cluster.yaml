@@ -43,12 +43,20 @@ spec:
       scramCredentialsSecretName: my-scram
   additionalMongodConfig:
     storage.wiredTiger.engineConfig.journalCompressor: zlib
-  {{- with .Values.global.nodeSelector }}
+  {{- if or .Values.global.nodeSelector .Values.mongodb.resources }}
   statefulSet:
     spec:
       template:
         spec:
+          {{- with .Values.global.nodeSelector }}
           nodeSelector:
             {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.mongodb.resources }}
+          containers:
+            - name: mongod
+              resources:
+                {{- toYaml . | nindent 16 }}
+          {{- end }}
   {{- end }}
 {{ end }}
