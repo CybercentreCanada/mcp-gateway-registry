@@ -112,10 +112,10 @@ These are not ports of earlier CCCS commits. They surfaced during the dev rollou
 | Environment | Chart line and images | Scopes | OpenBao | MongoDB operator | Egress key |
 |---|---|---|---|---|---|
 | Dev | 1.37.0, `1.37.0-cccs-regpolicy2` (registry), `1.37.0-cccs-aks2` (auth-server), `1.37.0` (mcpgw) | Imported | 2.7.2 on `pebbledb` | 1.15.0 | Synced and deployed |
-| Staging | 1.37.0 (cut over 2026-12-10, helm rev 32), `1.37.0-cccs-regpolicy2` (registry), `1.37.0-cccs-aks2` (auth-server), `1.37.0` (mcpgw) | `trinity-all` and `trinity-developers` merged: UI permissions added, staging-only server access kept; `trinity-developers/execute` untouched | 2.5.5 on `file` (pebbledb move after testing) | 1.15.0 (data restored from Bitnami, `application_logs` not restored) | Synced and deployed |
+| Staging | 1.37.0 (cut over 2026-12-10, helm rev 32), `1.37.0-cccs-probe_and_loglevel-2` (registry), `1.37.0-cccs-aks2` (auth-server), `1.37.0` (mcpgw) | `trinity-all` and `trinity-developers` merged: UI permissions added, staging-only server access kept; `trinity-developers/execute` untouched | 2.7.2 on `pebbledb` (moved 2026-12-15, old file data still on the volume) | 1.15.0 (data restored from Bitnami, `application_logs` not restored) | Synced and deployed |
 | Prod | Still on the `1.27.1` line | Not imported | 2.5.5 on `file` | Bitnami (not migrated) | Not synced |
 
-Staging is on 1.37.0 and under test; prod waits until staging has been tested, since testing may bring new access, permission or app-code changes. The old OpenBao file data on dev, and the retained Bitnami volume `mcp-gateway-registry-mongodb` on staging (kept by `helm.sh/resource-policy=keep`, holds the old `application_logs`), are cleaned up once staging and prod are done.
+Staging is on 1.37.0 and was tested on 2026-12-11 to 2026-12-15; its Bitnami volume was deleted on 2026-12-15. Prod waits for its own cutover. The old OpenBao file data on dev and staging is cleaned up once prod is done.
 
 ## Apply trial summary
 
