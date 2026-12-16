@@ -766,6 +766,20 @@ resources:
   limits:
     cpu: 2
     memory: 2Gi
+# Container probes for the registry. /health is answered by one uvicorn event loop, so a stall
+# longer than timeoutSeconds fails the probe, and failureThreshold x periodSeconds failures in a
+# row make the kubelet restart the container (liveness) or stop routing to it (readiness).
+probes:
+  liveness:
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    initialDelaySeconds: 10
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
 # Ingress configuration
 ingress:
   enabled: false
