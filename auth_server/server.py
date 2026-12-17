@@ -8117,10 +8117,10 @@ async def oauth2_logout(
         raise
     except Exception as e:
         logger.error(f"Error initiating logout for {provider}: {e}")
-        # Fallback to local redirect
-        redirect_url = redirect_uri or OAUTH2_CONFIG.get("registry", {}).get(
-            "success_redirect", "/login"
-        )
+        # Fallback to a configured local redirect; the request's redirect_uri may not have been validated yet.
+        redirect_url = OAUTH2_CONFIG.get("registry", {}).get("success_redirect", "/login")
+        if not _is_safe_redirect_url(redirect_url):
+            redirect_url = "/login"
         return RedirectResponse(url=redirect_url, status_code=302)
 
 
