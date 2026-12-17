@@ -24,7 +24,7 @@ OUTPUT_IMAGE="${IMAGE_REPO}:${TAG}"
 # What the auth image copies: auth_server/ -> /app/, registry/ -> /app/registry/.
 OVERLAY_PATHS=(auth_server registry)
 # Changes here alter the image itself (dependencies, entrypoint, build), not just source.
-IMAGE_INPUTS=(auth_server/pyproject.toml auth_server/uv.lock docker/auth-entrypoint.sh docker/Dockerfile.auth)
+IMAGE_INPUTS=(auth_server/pyproject.toml docker/auth-entrypoint.sh docker/Dockerfile.auth)
 STAGE=".overlay-auth"
 # The upstream auth-server image lacks hvac (declared only in the root pyproject.toml, which the registry
 # image installs), so the OBO token cache fails to start there with "No module named 'hvac'" and the auth
@@ -32,6 +32,12 @@ STAGE=".overlay-auth"
 # (requests) is already in the image, so it is added as one pinned, hash-checked wheel.
 HVAC_VERSION="2.4.0"
 HVAC_SHA256="008db5efd8c2f77bd37d2368ea5f713edceae1c65f11fd608393179478649e0f"
+# dnspython 2.9.1 (in the upstream image) has two high advisories (GHSA-vvf4-9x63-8xvv, GHSA-45c3-73f7-pv4m);
+# the checkout's auth_server/uv.lock pins 2.9.2, a pure-Python wheel, so it is overlaid the same way.
+DNSPYTHON_VERSION="2.9.2"
+DNSPYTHON_SHA256="af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8"
+# name==version:sha256 of every wheel the overlay installs. The lock may differ from upstream only in these.
+OVERLAY_WHEELS=("hvac==${HVAC_VERSION}:${HVAC_SHA256}" "dnspython==${DNSPYTHON_VERSION}:${DNSPYTHON_SHA256}")
 
 cd "$(dirname "$0")"
 
@@ -42,6 +48,36 @@ changed_inputs=$(git diff --name-only "${UPSTREAM_TAG}" HEAD -- "${IMAGE_INPUTS[
 if [ -n "${changed_inputs}" ]; then
     echo "These changes cannot be carried by an overlay; build the full image instead:" >&2
     while IFS= read -r line; do echo "  ${line}" >&2; done <<<"${changed_inputs}"
+    exit 1
+fi
+
+# auth_server/uv.lock may differ from upstream only for packages the overlay installs itself, at the locked version.
+lock_problems=$(python3 - "${UPSTREAM_TAG}" "${OVERLAY_WHEELS[@]}" <<'PYEOF'
+import subprocess, sys, tomllib
+
+tag, wheels = sys.argv[1], sys.argv[2:]
+overlay = {}
+for entry in wheels:
+    name, rest = entry.split("==", 1)
+    overlay[name] = rest.split(":", 1)[0]
+
+def locked(rev):
+    text = subprocess.run(["git", "show", f"{rev}:auth_server/uv.lock"], capture_output=True, text=True, check=True).stdout
+    return {p["name"]: p["version"] for p in tomllib.loads(text)["package"]}
+
+old, new = locked(tag), locked("HEAD")
+for name in sorted(set(old) | set(new)):
+    if old.get(name) == new.get(name):
+        continue
+    if name not in overlay:
+        print(f"auth_server/uv.lock changes {name} ({old.get(name)} -> {new.get(name)}); an overlay cannot carry it")
+    elif new.get(name) != overlay[name]:
+        print(f"auth_server/uv.lock pins {name} {new.get(name)} but the overlay installs {overlay[name]}")
+PYEOF
+)
+if [ -n "${lock_problems}" ]; then
+    echo "These lock changes cannot be carried by an overlay; build the full image instead:" >&2
+    while IFS= read -r line; do echo "  ${line}" >&2; done <<<"${lock_problems}"
     exit 1
 fi
 
@@ -74,11 +110,18 @@ for f in "${changed[@]}"; do
 done
 mkdir -p "${STAGE}/wheels"
 wheel_dir=$(mktemp -d)
-UV_INDEX_URL="${UV_INDEX_URL:-${PIP_INDEX_URL:-}}" \
-    uvx --quiet pip download "hvac==${HVAC_VERSION}" --no-deps --only-binary=:all: -d "${wheel_dir}" >/dev/null
-echo "${HVAC_SHA256}  ${wheel_dir}/hvac-${HVAC_VERSION}-py3-none-any.whl" | sha256sum -c - >/dev/null \
-    || { echo "hvac ${HVAC_VERSION} wheel does not match the pinned sha256; refusing to build." >&2; rm -rf "${wheel_dir}"; exit 1; }
-cp "${wheel_dir}/hvac-${HVAC_VERSION}-py3-none-any.whl" "${STAGE}/wheels/"
+for entry in "${OVERLAY_WHEELS[@]}"; do
+    spec="${entry%%:*}"
+    sha="${entry##*:}"
+    name="${spec%%==*}"
+    version="${spec##*==}"
+    UV_INDEX_URL="${UV_INDEX_URL:-${PIP_INDEX_URL:-}}" \
+        uvx --quiet pip download "${spec}" --no-deps --only-binary=:all: -d "${wheel_dir}" >/dev/null
+    wheel="${wheel_dir}/${name}-${version}-py3-none-any.whl"
+    echo "${sha}  ${wheel}" | sha256sum -c - >/dev/null \
+        || { echo "${spec} wheel does not match the pinned sha256; refusing to build." >&2; rm -rf "${wheel_dir}"; exit 1; }
+    cp "${wheel}" "${STAGE}/wheels/"
+done
 rm -rf "${wheel_dir}"
 if [ -f ca-certificates.crt ]; then
     mkdir -p "${STAGE}/etc/ssl/certs"
@@ -86,7 +129,7 @@ if [ -f ca-certificates.crt ]; then
     echo "Including ca-certificates.crt as the image CA bundle."
 fi
 
-echo "Overlay of ${BASE_IMAGE} with ${#changed[@]} file(s) from $(git rev-parse --short HEAD) and hvac ${HVAC_VERSION}:"
+echo "Overlay of ${BASE_IMAGE} with ${#changed[@]} file(s) from $(git rev-parse --short HEAD) and the wheels ${OVERLAY_WHEELS[*]%%:*}:"
 printf '  %s\n' "${changed[@]}"
 
 if [ -n "${DRY_RUN:-}" ]; then
