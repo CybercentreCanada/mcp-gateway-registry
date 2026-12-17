@@ -74,7 +74,7 @@ describe('buildEgressConfigBody', () => {
     const body = buildEgressConfigBody({
       ...form,
       egress_auth_mode: 'ingress_relay',
-      egress_client_secret: 'must-not-be-sent',
+      egress_client_secret: 'must-not-be-sent', // pragma: allowlist secret
     });
     expect(body).toEqual({ egress_auth_mode: 'ingress_relay' });
   });

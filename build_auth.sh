@@ -31,11 +31,11 @@ STAGE=".overlay-auth"
 # server silently falls back to stateless exchanges. hvac is a pure-Python wheel whose only requirement
 # (requests) is already in the image, so it is added as one pinned, hash-checked wheel.
 HVAC_VERSION="2.4.0"
-HVAC_SHA256="008db5efd8c2f77bd37d2368ea5f713edceae1c65f11fd608393179478649e0f"
+HVAC_SHA256="008db5efd8c2f77bd37d2368ea5f713edceae1c65f11fd608393179478649e0f"  # pragma: allowlist secret - a wheel checksum
 # dnspython 2.9.1 (in the upstream image) has two high advisories (GHSA-vvf4-9x63-8xvv, GHSA-45c3-73f7-pv4m);
 # the checkout's auth_server/uv.lock pins 2.9.2, a pure-Python wheel, so it is overlaid the same way.
 DNSPYTHON_VERSION="2.9.2"
-DNSPYTHON_SHA256="af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8"
+DNSPYTHON_SHA256="af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8"  # pragma: allowlist secret - a wheel checksum
 # name==version:sha256 of every wheel the overlay installs. The lock may differ from upstream only in these.
 OVERLAY_WHEELS=("hvac==${HVAC_VERSION}:${HVAC_SHA256}" "dnspython==${DNSPYTHON_VERSION}:${DNSPYTHON_SHA256}")
 

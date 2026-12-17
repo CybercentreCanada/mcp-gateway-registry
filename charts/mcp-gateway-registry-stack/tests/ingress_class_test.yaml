@@ -45,7 +45,7 @@ tests:
         ingress:
           className: nginx
           tls: true
-          tlsSecretName: ap-tls
+          tlsSecretName: ap-tls # pragma: allowlist secret
     asserts:
       - equal:
           path: spec.tls[0].hosts[0]
