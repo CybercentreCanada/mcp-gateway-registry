@@ -117,6 +117,22 @@ These are not ports of earlier CCCS commits. They surfaced during the dev rollou
 
 Staging was tested on 2026-12-11 to 2026-12-15 and its Bitnami volume deleted on 2026-12-15. Prod was cut over on 2026-12-16 with the same steps and, after testing, its Bitnami volume (old `application_logs`) was deleted on 2026-12-16. The old OpenBao file data was deleted from the dev, staging and prod volumes on 2026-12-16 (the pre-migration backups stay in `~/aigr-backups`), so the 1.37.0 rollout is complete on all three environments. The OpenBao Kubernetes auth binding is still missing on dev and prod (D9), so the OBO cache runs stateless there.
 
+### E. Security scan follow-ups (2026-12-17)
+
+GitHub's results describe the default branch `cccs-main` (the 1.27.1 line), not this branch. Each alert was mapped to the 1.37.0 code before acting.
+
+| # | Item | Status | Notes |
+|---|---|---|---|
+| E1 | Secret scanning: 3 "HTTP basic authentication header" alerts (generic, non-provider patterns) | CLOSED | They match fake `user:pass`-style values in unit tests (`alice:pass`, `user:pass`, `foo:bar`). Resolved as "used in tests". |
+| E2 | CodeQL `py/clear-text-logging-sensitive-data` (76 alerts) | 1 real, rest false positives | Still present on 1.37.0: 72 of 76. Nearly all log display names, scopes, paths, masked ids, config values or errors already passed through `_safe_oauth_error`; CodeQL taints them because the surrounding objects hold client secrets. Real: `registry/auth/routes.py` logged the whole login redirect URL. Fixed (E3). The Keycloak helper logged the provider's `error_description`; it now logs only the error code. `generic_oauth_flow.py` prints the token JSON on stdout on purpose (parent to child IPC). |
+| E3 | CodeQL `py/url-redirection` in `registry/auth/routes.py` (`/auth/{provider}`) | FIXED | The provider path segment is now validated (`[A-Za-z0-9_-]{1,64}`), the `redirect_uri` is percent-encoded and the URL is no longer logged. |
+| E4 | CodeQL `py/url-redirection` in `auth_server/server.py` (3 alerts) | 1 hardened, 2 false positives | The logout handler validates an absolute `redirect_uri` before use; the error fallback still used the raw value, so it now uses only the configured, validated redirect. The error redirect is validated and its details are quoted. |
+| E5 | CodeQL `py/stack-trace-exposure` (2) | 1 fixed, 1 false positive | `/admin/ans/health` returned `str(e)`; it now returns a generic message. The auth server one returns a validation message on purpose (admin federation token). |
+| E6 | CodeQL `py/weak-sensitive-data-hashing` in `metrics-service` | FALSE POSITIVE | HMAC-SHA256 under a required pepper over high-entropy API keys, not password hashing. |
+| E7 | CodeQL `py/incomplete-url-substring-sanitization` (15) and `py/polynomial-redos` (2) | TESTS / GONE | All 15 are assertions in tests. The two ReDoS lines no longer exist on 1.37.0. |
+| E8 | Dependabot critical and high (262 open) | 4 packages bumped | 241 are already fixed by 1.37.0's lockfiles, 6 refer to files or packages that no longer exist. Remaining: `dnspython` 2.9.2 (five `uv.lock` files), `cross-spawn` 7.1.2 (frontend), `ws` 8.23.2 (cli), all within the 7-day quarantine. `filelock` (`ReadWriteLock` SQLite advisory) stays: the fix is 4.2.1 or later, which needs a `litellm` bump, and the code does not use `ReadWriteLock`. Medium and low alerts were not reviewed. |
+| E9 | Alerts close when this branch merges into `cccs-main` and CodeQL re-scans | PENDING | After the merge, dismiss what remains as false positives with these reasons. Needs a new registry image (and auth-server, mcpgw for the locks) to reach the environments. |
+
 ## Apply trial summary
 
 48 commits evaluated: 7 apply cleanly, 40 conflict, 1 is empty on `1.37.0`.
