@@ -36,6 +36,8 @@ from .session_cookie import (
 logger = logging.getLogger(__name__)
 
 _ROOT_PATH: str = os.environ.get("ROOT_PATH", "").rstrip("/")
+# Provider names come from the auth server's own config; anything else is not a provider.
+_PROVIDER_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 # Server-to-server logout call to auth-server. The timeout is short because the
 # hop is cluster-internal (loopback/service-discovery); if it can't answer in a
@@ -276,15 +278,21 @@ async def login_form(request: Request, error: str | None = None):
 @router.get("/auth/{provider}")
 async def oauth2_login_redirect(provider: str, request: Request):
     """Redirect to auth server for OAuth2 login"""
+    if not _PROVIDER_NAME_RE.fullmatch(provider):
+        logger.warning(
+            "Rejected OAuth2 login redirect for an invalid provider name (%d chars)", len(provider)
+        )
+        return RedirectResponse(url="/login?error=oauth2_redirect_failed", status_code=302)
     try:
         registry_url = _build_external_url(request, "/")
         auth_external_url = settings.auth_server_external_url
-        auth_url = f"{auth_external_url}/oauth2/login/{provider}?redirect_uri={registry_url}"
-        logger.info(f"Redirecting to OAuth2 login for provider {provider}: {auth_url}")
+        redirect_uri = urllib.parse.quote(registry_url, safe="")
+        auth_url = f"{auth_external_url}/oauth2/login/{provider}?redirect_uri={redirect_uri}"
+        logger.info("Redirecting to OAuth2 login for provider %s", provider)
         return RedirectResponse(url=auth_url, status_code=302)
 
     except Exception as e:
-        logger.error(f"Error redirecting to OAuth2 login for {provider}: {e}")
+        logger.error("Error redirecting to OAuth2 login for %s: %s", provider, e)
         return RedirectResponse(url="/login?error=oauth2_redirect_failed", status_code=302)
 
 
