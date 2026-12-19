@@ -119,6 +119,100 @@ tests:
             name: SECURITY_BLOCK_ON_SCAN_FAILURE
             value: "false"
 
+  - it: omits the tool description gate env by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REQUIRE_TOOL_DESCRIPTIONS
+            value: "true"
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: TOOL_DESCRIPTION_CHECK_TIMEOUT_SECONDS
+
+  - it: renders the tool description gate env when enabled
+    set:
+      app:
+        requireToolDescriptions: true
+        toolDescriptionCheckTimeoutSeconds: 15
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REQUIRE_TOOL_DESCRIPTIONS
+            value: "true"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TOOL_DESCRIPTION_CHECK_TIMEOUT_SECONDS
+            value: "15"
+
+  - it: omits REGISTRATION_PATH_ADMIN_ONLY by default
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          any: true
+          content:
+            name: REGISTRATION_PATH_ADMIN_ONLY
+
+  - it: renders REGISTRATION_PATH_ADMIN_ONLY when enabled
+    set:
+      app:
+        registrationPathAdminOnly: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: REGISTRATION_PATH_ADMIN_ONLY
+            value: "true"
+
+  - it: fails when extraEnv contains REGISTRATION_PATH_ADMIN_ONLY
+    set:
+      extraEnv:
+        - name: REGISTRATION_PATH_ADMIN_ONLY
+          value: "false"
+    asserts:
+      - failedTemplate:
+          errorPattern: "\"REGISTRATION_PATH_ADMIN_ONLY\" is a reserved variable"
+
+  - it: fails when extraEnv contains the tool description gate reserved name
+    set:
+      extraEnv:
+        - name: REQUIRE_TOOL_DESCRIPTIONS
+          value: "false"
+    asserts:
+      - failedTemplate:
+          errorPattern: "\"REQUIRE_TOOL_DESCRIPTIONS\" is a reserved variable"
+
+  - it: omits GITHUB_EXTRA_HOSTS by default (separate allowlist from SSRF_ALLOWED_*)
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GITHUB_EXTRA_HOSTS
+
+  - it: renders GITHUB_EXTRA_HOSTS when set (GHES skill-fetch allowlist)
+    set:
+      app:
+        githubExtraHosts: "github.mycompany.com,raw.github.mycompany.com"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GITHUB_EXTRA_HOSTS
+            value: "github.mycompany.com,raw.github.mycompany.com"
+
+  - it: rejects GITHUB_EXTRA_HOSTS supplied through extraEnv (name is chart-managed)
+    set:
+      extraEnv:
+        - name: github_extra_hosts
+          value: "evil.example.com"
+    asserts:
+      - failedTemplate:
+          errorPattern: "(?i)github_extra_hosts"
+
   - it: appends extraEnv entries after chart-managed env vars
     set:
       extraEnv:

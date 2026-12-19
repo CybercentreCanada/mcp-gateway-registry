@@ -504,8 +504,9 @@ async def get_ans_health(
                 "api_status_code": resp.status_code,
             }
     except Exception as e:
+        logger.warning("ANS health check failed: %s", type(e).__name__)
         return {
             "status": "unhealthy",
             "api_reachable": False,
-            "error": str(e),
+            "error": "ANS API request failed",
         }

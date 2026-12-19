@@ -210,6 +210,26 @@ SESSION_COOKIE_DOMAIN=  # Empty string or unset
 | `SRE_GATEWAY_AUTH_TOKEN` | SRE Gateway auth token | Auto-populated from credentials | - |
 | `ANTHROPIC_API_KEY` | Anthropic API key for Claude models | `sk-ant-api03-...` | For AI functionality |
 
+### Registration Policy
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `REQUIRE_TOOL_DESCRIPTIONS` | Reject a server at registration when `tools/list` shows a tool with an empty or whitespace-only description | `false` |
+| `TOOL_DESCRIPTION_CHECK_TIMEOUT_SECONDS` | Seconds (1-60) allowed for the registration-time `tools/list` call | `10` |
+| `REGISTRATION_PATH_ADMIN_ONLY` | Only administrators choose the path of a new server or agent | `false` |
+
+When `REQUIRE_TOOL_DESCRIPTIONS=true`, `POST /api/register`, `POST /api/servers/register` and `POST /api/internal/register` connect to the server, call `tools/list` and answer `422` naming the tools without a description.
+LLM APIs such as Amazon Bedrock reject a whole request when one tool description is empty, so a single bad tool breaks every session that loads the server.
+The check only rejects on a positive finding: a server that is unreachable, needs per-user authentication, is local (stdio), or does not answer within the timeout is registered as before.
+Edits and refreshes of an already registered server are not checked.
+
+When `REGISTRATION_PATH_ADMIN_ONLY=true`, `POST /api/register`, `POST /api/servers/register` and `POST /api/agents/register` accept a custom path only from an administrator.
+Everyone else gets the path derived from the name: lowercase, every run of characters outside `a-z` and `0-9` becomes one hyphen, leading and trailing hyphens trimmed, so `test_bot_agent` becomes `/test-bot-agent`.
+A non-admin who sends a different path receives `403` naming the derived path, and a blank path is filled with it.
+Because the derived path of a taken name is the taken path, the usual "already exists" answer applies instead of being dodged with a tweaked path.
+Re-registering a path that already exists (overwrite, new version) is not affected, nor are virtual servers (administrators only already), `POST /api/internal/register`, federation and startup seeding.
+The registration forms show the path read-only for non-admins.
+
 ### GitHub Private Repository Access
 
 Enable authenticated access to SKILL.md files hosted in private GitHub repositories. Two authentication methods are supported: Personal Access Token (simple) or GitHub App (recommended for organizations). If both are configured, GitHub App takes priority.

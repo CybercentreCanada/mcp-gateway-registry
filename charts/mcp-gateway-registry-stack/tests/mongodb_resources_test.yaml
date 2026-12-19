@@ -1,0 +1,75 @@
+suite: mongodb container resources
+templates:
+  - templates/mongodb-cluster.yaml
+release:
+  name: test
+  namespace: default
+tests:
+  - it: leaves the operator's default resources and any statefulSet override out by default
+    asserts:
+      - isKind:
+          of: MongoDBCommunity
+      - notExists:
+          path: spec.statefulSet
+
+  - it: keeps rendering only the nodeSelector when resources are not set
+    set:
+      global:
+        nodeSelector:
+          pool: data
+    asserts:
+      - equal:
+          path: spec.statefulSet.spec.template.spec
+          value:
+            nodeSelector:
+              pool: data
+
+  - it: sets the mongod container's resources when given
+    set:
+      mongodb:
+        resources:
+          limits:
+            memory: 2Gi
+          requests:
+            memory: 1Gi
+    asserts:
+      - equal:
+          path: spec.statefulSet.spec.template.spec.containers
+          value:
+            - name: mongod
+              resources:
+                limits:
+                  memory: 2Gi
+                requests:
+                  memory: 1Gi
+      - notExists:
+          path: spec.statefulSet.spec.template.spec.nodeSelector
+
+  - it: renders resources together with a nodeSelector
+    set:
+      global:
+        nodeSelector:
+          pool: data
+      mongodb:
+        resources:
+          limits:
+            memory: 2Gi
+    asserts:
+      - equal:
+          path: spec.statefulSet.spec.template.spec.nodeSelector
+          value:
+            pool: data
+      - equal:
+          path: spec.statefulSet.spec.template.spec.containers[0].resources.limits.memory
+          value: 2Gi
+
+  - it: renders nothing for an externally managed MongoDB
+    set:
+      mongodb:
+        connectionString: "mongodb://external:27017"
+        resources:
+          limits:
+            memory: 2Gi
+    asserts:
+      - hasDocuments:
+          count: 0
