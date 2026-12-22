@@ -1390,6 +1390,104 @@ class TestManagementDeleteGroup:
 
 @pytest.mark.unit
 @pytest.mark.api
+class TestGroupNamesWithSlash:
+    """Scopes named <group>/<action> (trinity-developers/execute) are reachable by name.
+
+    The UI sends the name percent-encoded; the CLI sends it raw. Both decode to the same path.
+    """
+
+    NAME = "trinity-developers/execute"
+    URLS = (
+        "/api/management/iam/groups/trinity-developers%2Fexecute",
+        "/api/management/iam/groups/trinity-developers/execute",
+    )
+
+    @pytest.mark.parametrize("url", URLS)
+    def test_get_group(self, test_client_admin, url):
+        client, _ = test_client_admin
+        group = {"id": "gid", "name": self.NAME, "is_idp_managed": False}
+        with patch(
+            "registry.api.management_routes.scope_service.get_group",
+            new_callable=AsyncMock,
+            return_value=group,
+        ) as mock_get:
+            response = client.get(url)
+
+        assert response.status_code == 200
+        assert response.json()["name"] == self.NAME
+        mock_get.assert_awaited_once_with(self.NAME)
+
+    @pytest.mark.parametrize("url", URLS)
+    def test_update_group(self, test_client_admin, url):
+        client, _ = test_client_admin
+        existing = {
+            "id": "gid",
+            "name": self.NAME,
+            "scope_name": self.NAME,
+            "is_idp_managed": False,
+            "group_mappings": [self.NAME],
+            "agent_access": [],
+        }
+        with (
+            patch(
+                "registry.api.management_routes.scope_service.get_group",
+                new_callable=AsyncMock,
+                return_value=existing,
+            ) as mock_get,
+            patch(
+                "registry.api.management_routes.scope_service.import_group",
+                new_callable=AsyncMock,
+                return_value=True,
+            ),
+            patch(
+                "registry.api.management_routes.scope_service.trigger_auth_server_reload",
+                new_callable=AsyncMock,
+                return_value=True,
+            ),
+        ):
+            response = client.patch(
+                url,
+                json={
+                    "scope_config": {
+                        "server_access": [
+                            {"server": "api", "methods": ["tools/call"], "tools": ["t1"]}
+                        ]
+                    }
+                },
+            )
+
+        assert response.status_code == 200
+        assert mock_get.await_args_list[0].args == (self.NAME,)
+
+    @pytest.mark.parametrize("url", URLS)
+    def test_delete_group(self, test_client_admin, url):
+        client, mock_iam = test_client_admin
+        mock_iam.delete_group.return_value = True
+        with patch(
+            "registry.api.management_routes.scope_service.delete_group",
+            new_callable=AsyncMock,
+            return_value=True,
+        ) as mock_delete_scope:
+            response = client.delete(url)
+
+        assert response.status_code == 200
+        assert response.json()["name"] == self.NAME
+        mock_delete_scope.assert_awaited_once_with(group_name=self.NAME, remove_from_mappings=True)
+
+    def test_unknown_slash_group_is_a_group_not_found(self, test_client_admin):
+        client, _ = test_client_admin
+        with patch(
+            "registry.api.management_routes.scope_service.get_group",
+            new_callable=AsyncMock,
+            return_value=None,
+        ):
+            response = client.get(self.URLS[0])
+
+        assert response.status_code == 404
+        assert "not found" in response.json()["detail"]
+        assert self.NAME in response.json()["detail"]
+
+
 class TestManagementHelpers:
     """Tests for management routes helper functions."""
 

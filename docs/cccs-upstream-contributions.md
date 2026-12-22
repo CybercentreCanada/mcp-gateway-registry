@@ -19,6 +19,7 @@ We curate and run each change ourselves first (see [cccs-main-1.37.0-port-audit.
 | 10 | The auth-server image has no `hvac`, so the OBO token cache cannot start on the Helm/OpenBao path | Yes, reproduced with the stock `1.37.0` image | `build_auth.sh` and `Dockerfile.auth.custom` (workaround) |
 | 11 | Reject a server at registration when a tool has an empty description | Yes | `8377cbc1`, `cb1becfe` |
 | 12 | Let only administrators choose the registration path, derived from the name | Yes | `3643516e`, `bba6cfb6` |
+| 13 | Group names with a slash (`trinity-developers/execute`, `mcp-servers-unrestricted/read`) return 404 from the group endpoints | Yes, reproduced on `1.37.0` (dev) | see the audit entry E14 |
 
 ## 1. Allowlisted literal-IP hosts are never relaxed by the SSRF guard
 
@@ -115,6 +116,12 @@ Open points for maintainers: gating edit and refresh as well, and surfacing the 
 Problem: the path is a server's or agent's identity. A user refused because a name is taken can edit the path slightly and register a near-duplicate, and the registration form's default path differs between versions (the first letter of the name, or a slug). Reviewers see two almost identical entities.
 
 Proposed change: an opt-in setting `REGISTRATION_PATH_ADMIN_ONLY` (default off). The UI pre-fills `/<slug of the name>` and makes the field read-only for non-admins. The API enforces it, since a read-only field is only advice: a non-admin sending a different path gets a 403 that names the derived one, a missing path is filled in, and a name that yields no path gets a 422. Administrators keep full control, and re-registering an existing path (overwrite, new version) is unaffected. One canonical slug function (lowercase, runs of non-alphanumerics become `-`) backs the UI and the API, replacing the differing per-route normalizations. The flag is exposed through `/api/config` so the UI can lock the field.
+
+## 13. Group names with a slash return 404 from the group endpoints
+
+Problem: in Settings, IAM, Groups, the edit button on a scope named `<group>/<action>` (for example `trinity-developers/execute`, or the stock `mcp-servers-unrestricted/read`) shows a 404 pop-up although the group exists and is listed. The UI percent-encodes the name (`%2F`), but the server decodes it before routing, and `/iam/groups/{group_name}` does not match a path with a second slash, so the request never reaches the handler (`{"detail":"Not Found"}`, not the handler's `Group '...' not found`). The same applies to `PATCH` and `DELETE` on that route, to `GET /servers/groups/{group_name}`, and to the CLI, which sends the name unencoded.
+
+Proposed change: declare the parameter as `{group_name:path}` on those four routes, as the agent and server routes already do. The handlers look the name up by equality and are admin-only, so nothing else changes. Tests cover the raw and the percent-encoded form for get, update and delete, and a not-found slash name still reports the handler's message.
 
 ## Process notes
 

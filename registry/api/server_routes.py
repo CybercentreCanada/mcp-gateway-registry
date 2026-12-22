@@ -6453,7 +6453,8 @@ async def list_groups_api(
     return await _list_groups_impl(include_idp=include_keycloak, include_scopes=include_scopes)
 
 
-@router.get("/servers/groups/{group_name}")
+# {group_name:path}: scope names such as trinity-developers/execute contain a slash.
+@router.get("/servers/groups/{group_name:path}")
 async def get_group_api(
     group_name: str,
     request: Request,
