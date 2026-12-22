@@ -104,7 +104,7 @@ class TokenGenerator:
 
             # Check for error in response
             if "error_description" in token_data:
-                self.error(f"Token request failed: {token_data['error_description']}")
+                self.error(f"Token request failed: {token_data.get('error', 'unknown error')}")
                 return None
 
             # Validate access token exists

@@ -279,6 +279,26 @@ class TestGroupsReadAdminGate:
         assert response.status_code == 200
         assert response.json()["scope_name"] == "test-group"
 
+    @pytest.mark.parametrize(
+        "url",
+        (
+            "/api/servers/groups/trinity-developers%2Fexecute",
+            "/api/servers/groups/trinity-developers/execute",
+        ),
+    )
+    def test_get_group_with_a_slash_in_its_name(self, client_admin, url):
+        """Scopes named <group>/<action> are found by name."""
+        group_data = {"scope_name": "trinity-developers/execute", "server_access": []}
+        with patch(
+            "registry.services.scope_service.get_group",
+            new_callable=AsyncMock,
+            return_value=group_data,
+        ) as mock_get:
+            response = client_admin.get(url)
+
+        assert response.status_code == 200
+        mock_get.assert_awaited_once_with("trinity-developers/execute")
+
 
 # =============================================================================
 # Shared helper unit tests (registry.services.visibility)

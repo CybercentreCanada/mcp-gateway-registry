@@ -844,7 +844,8 @@ async def management_create_group(
         raise _translate_iam_error(exc) from exc
 
 
-@router.delete("/iam/groups/{group_name}", response_model=GroupDeleteResponse)
+# {group_name:path}: scope names such as trinity-developers/execute contain a slash.
+@router.delete("/iam/groups/{group_name:path}", response_model=GroupDeleteResponse)
 async def management_delete_group(
     group_name: str,
     request: Request,
@@ -954,7 +955,7 @@ async def management_delete_group(
         raise _translate_iam_error(exc) from exc
 
 
-@router.get("/iam/groups/{group_name}", response_model=GroupDetailResponse)
+@router.get("/iam/groups/{group_name:path}", response_model=GroupDetailResponse)
 async def management_get_group(
     group_name: str,
     user_context: Annotated[dict, Depends(nginx_proxied_auth)] = None,
@@ -999,7 +1000,7 @@ async def management_get_group(
         ) from exc
 
 
-@router.patch("/iam/groups/{group_name}", response_model=GroupDetailResponse)
+@router.patch("/iam/groups/{group_name:path}", response_model=GroupDetailResponse)
 async def management_update_group(
     group_name: str,
     payload: GroupUpdateRequest,

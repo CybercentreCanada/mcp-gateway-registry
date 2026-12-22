@@ -270,6 +270,9 @@ const RegisterPage: React.FC = () => {
   // the create form offers it under exactly the same gate the edit modal uses.
   const [egressEnabled, setEgressEnabled] = useState(false);
   const { config: registryConfig } = useRegistryConfig();
+  // With REGISTRATION_PATH_ADMIN_ONLY on, only admins edit the path; it follows the name for
+  // everyone else. The backend enforces this too, the read-only field just avoids a 403.
+  const pathLocked = Boolean(registryConfig?.registration_path_admin_only) && !user?.is_admin;
   useEffect(() => {
     let active = true;
     void isEgressAuthEnabled().then(enabled => {
@@ -400,7 +403,9 @@ const RegisterPage: React.FC = () => {
       }
     }
 
-    if (agentForm.path && !agentForm.path.startsWith('/')) {
+    if (!agentForm.path.trim()) {
+      newErrors.path = 'Path is required';
+    } else if (!agentForm.path.startsWith('/')) {
       newErrors.path = 'Path must start with /';
     }
 
@@ -993,12 +998,17 @@ const RegisterPage: React.FC = () => {
           <input
             type="text"
             required
-            className={`${inputClass} ${errors.path ? 'border-danger-500' : ''}`}
+            className={`${inputClass} ${errors.path ? 'border-danger-500' : ''} ${pathLocked ? 'cursor-not-allowed opacity-70' : ''}`}
             value={serverForm.path}
             onChange={(e) => setServerForm(prev => ({ ...prev, path: e.target.value }))}
+            readOnly={pathLocked}
             placeholder="/my-server"
           />
-          <p className="mt-1 text-xs text-fg-subtle">Follows the name until you edit it, for example to avoid a duplicate path.</p>
+          <p className="mt-1 text-xs text-fg-subtle">
+            {pathLocked
+              ? 'Set from the name. Only administrators can change it.'
+              : 'Follows the name until you edit it, for example to avoid a duplicate path.'}
+          </p>
           {errors.path && <p className={errorClass}>{errors.path}</p>}
         </div>
 
@@ -1383,15 +1393,21 @@ const RegisterPage: React.FC = () => {
         </div>
 
         <div>
-          <label className={labelClass}>Path</label>
+          <label className={labelClass}>Path *</label>
           <input
             type="text"
-            className={`${inputClass} ${errors.path ? 'border-danger-500' : ''}`}
+            required
+            className={`${inputClass} ${errors.path ? 'border-danger-500' : ''} ${pathLocked ? 'cursor-not-allowed opacity-70' : ''}`}
             value={agentForm.path}
             onChange={(e) => setAgentForm(prev => ({ ...prev, path: e.target.value }))}
+            readOnly={pathLocked}
             placeholder="/my-agent"
           />
-          <p className="mt-1 text-xs text-fg-subtle">Follows the name until you edit it, for example to avoid a duplicate path. Clear it to make it follow the name again.</p>
+          <p className="mt-1 text-xs text-fg-subtle">
+            {pathLocked
+              ? 'Set from the name. Only administrators can change it.'
+              : 'Follows the name until you edit it, for example to avoid a duplicate path.'}
+          </p>
           {errors.path && <p className={errorClass}>{errors.path}</p>}
         </div>
 
